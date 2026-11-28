@@ -1668,11 +1668,49 @@ def _filament_swap_state_clear(token=None, printer_index=None):
         return dict(state)
 
 
+def _filament_swap_claim_stage(token, printer_index=None, **updates):
+    """Atomically move a swap out of a waiting phase into a running one.
+
+    Returns the updated state, or None when the swap is gone, a stage is
+    already running, or a previous worker thread is still alive. Doing the
+    check and the update under one lock keeps two concurrent confirms from
+    both starting a load worker.
+    """
+    with app.filament_swap_lock:
+        states = _filament_swap_states_locked()
+        resolved_index, state = _filament_swap_state_by_token_locked(
+            states,
+            token,
+            printer_index=printer_index,
+        )
+        if state is None or state.get("phase") in _FILAMENT_SWAP_RUNNING_PHASES:
+            return None
+        thread = app.filament_swap_threads.get(resolved_index)
+        if thread is not None and thread.is_alive():
+            return None
+        if updates.get("phase") != "homing":
+            updates.setdefault("home_pause_started_at", None)
+            updates.setdefault("home_pause_until", None)
+        state.update(updates)
+        return dict(state)
+
+
+def _filament_swap_cooldown(printer_index):
+    """Best-effort nozzle heater off; used on every non-success worker exit."""
+    try:
+        with borrow_mqtt(printer_index) as mqtt:
+            if mqtt:
+                mqtt.send_gcode(_format_filament_swap_command("cooldown_nozzle", required=True))
+    except Exception as exc:
+        log.warning("Filament swap: could not send nozzle cooldown: %s", exc)
+
+
 def _filament_swap_start_background(target, token, printer_index):
     thread = threading.Thread(target=target, args=(token,), daemon=True)
-    thread.start()
+    # Register before start so a cancel or a new start never misses a live worker.
     with app.filament_swap_lock:
         app.filament_swap_threads[_service_printer_index(printer_index)] = thread
+    thread.start()
     return thread
 
 
@@ -2083,6 +2121,9 @@ def _run_legacy_swap_unload(token):
         )
     except _FilamentSwapCancelled:
         _filament_swap_state_clear(token, printer_index=printer_index)
+        # The cancel route also cools down, but only after a bounded join; the
+        # worker's own last command must never leave the heater on.
+        _filament_swap_cooldown(printer_index)
     except (RuntimeError, TimeoutError, ConnectionError) as exc:
         _filament_swap_state_update(
             token,
@@ -2091,6 +2132,7 @@ def _run_legacy_swap_unload(token):
             message=f"Automatic unload failed: {exc}",
             error=str(exc),
         )
+        _filament_swap_cooldown(printer_index)
     except Exception as exc:
         log.exception("Filament swap unload worker crashed unexpectedly")
         _filament_swap_state_update(
@@ -2100,12 +2142,7 @@ def _run_legacy_swap_unload(token):
             message=f"Automatic unload failed: {exc}",
             error=str(exc),
         )
-        try:
-            with borrow_mqtt(printer_index) as mqtt:
-                if mqtt:
-                    mqtt.send_gcode(_format_filament_swap_command("cooldown_nozzle", required=True))
-        except Exception:
-            pass
+        _filament_swap_cooldown(printer_index)
 
 
 def _run_legacy_swap_load(token):
@@ -2189,6 +2226,9 @@ def _run_legacy_swap_load(token):
         _filament_swap_state_clear(token, printer_index=printer_index)
     except _FilamentSwapCancelled:
         _filament_swap_state_clear(token, printer_index=printer_index)
+        # The cancel route also cools down, but only after a bounded join; the
+        # worker's own last command must never leave the heater on.
+        _filament_swap_cooldown(printer_index)
     except (RuntimeError, TimeoutError, ConnectionError) as exc:
         _filament_swap_state_update(
             token,
@@ -2197,6 +2237,7 @@ def _run_legacy_swap_load(token):
             message=f"Automatic load / purge failed: {exc}",
             error=str(exc),
         )
+        _filament_swap_cooldown(printer_index)
     except Exception as exc:
         log.exception("Filament swap load worker crashed unexpectedly")
         _filament_swap_state_update(
@@ -2206,12 +2247,7 @@ def _run_legacy_swap_load(token):
             message=f"Automatic load / purge failed: {exc}",
             error=str(exc),
         )
-        try:
-            with borrow_mqtt(printer_index) as mqtt:
-                if mqtt:
-                    mqtt.send_gcode(_format_filament_swap_command("cooldown_nozzle", required=True))
-        except Exception:
-            pass
+        _filament_swap_cooldown(printer_index)
 
 
 def _z_offset_steps_to_mm(steps):
@@ -5337,7 +5373,7 @@ def app_api_filament_service_swap_confirm():
             "swap": None,
         }
 
-    _filament_swap_state_update(
+    claimed = _filament_swap_claim_stage(
         swap_state["token"],
         printer_index=printer_index,
         phase="heating_load",
@@ -5347,6 +5383,8 @@ def app_api_filament_service_swap_confirm():
         ),
         error=None,
     )
+    if claimed is None:
+        return {"error": "Swap stage is still running; wait for it to finish first"}, 409
     try:
         with borrow_mqtt(printer_index) as mqtt:
             _assert_filament_service_ready(mqtt)
