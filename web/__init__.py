@@ -630,7 +630,41 @@ def _record_printer_alert(
         cooldown_sec=cooldown_sec,
     )
 
+def _env_bool(env, name):
+    """Parse a boolean environment value case-insensitively; None if unset or unrecognised."""
+    value = env.get(name)
+    if value is None:
+        return None
+    value = value.strip().lower()
+    if value in ("1", "true", "yes", "on"):
+        return True
+    if value in ("0", "false", "no", "off", ""):
+        return False
+    return None
+
+
+def _configure_proxy_and_cookies(flask_app, env):
+    """Reverse-proxy support and the session cookie's Secure flag (FEAT-03, SEC-09).
+
+    ANKERCTL_TRUST_PROXY=true trusts one proxy hop (X-Forwarded-For/Proto/Host), which is right
+    only when ankerctl is reachable solely through that proxy (the reference deployment binds
+    127.0.0.1 behind Caddy). The Secure flag then defaults on; FLASK_SESSION_COOKIE_SECURE or
+    SESSION_COOKIE_SECURE override it, parsed as booleans (Flask's own env loading ignored
+    "True" and stored strings).
+    """
+    trust_proxy = bool(_env_bool(env, "ANKERCTL_TRUST_PROXY"))
+    if trust_proxy:
+        from werkzeug.middleware.proxy_fix import ProxyFix
+
+        flask_app.wsgi_app = ProxyFix(flask_app.wsgi_app, x_for=1, x_proto=1, x_host=1)
+    secure = _env_bool(env, "FLASK_SESSION_COOKIE_SECURE")
+    if secure is None:
+        secure = _env_bool(env, "SESSION_COOKIE_SECURE")
+    flask_app.config["SESSION_COOKIE_SECURE"] = trust_proxy if secure is None else secure
+
+
 # Session cookie security
+_configure_proxy_and_cookies(app, os.environ)
 app.config['SESSION_COOKIE_SAMESITE'] = 'Strict'
 app.config['SESSION_COOKIE_HTTPONLY'] = True
 # A logged-in browser stays logged in for a year (renewed on every request) unless
@@ -6345,6 +6379,37 @@ def _safe_same_site_redirect_target(path, params=None):
 
 _SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 
+# Wrong API keys per client: more than _KEY_FAILURE_LIMIT in _KEY_FAILURE_WINDOW seconds locks
+# that client out for the window, so the key cannot be probed at speed (SEC-10). The client is
+# request.remote_addr: the real peer behind Caddy only with ANKERCTL_TRUST_PROXY.
+_KEY_FAILURE_LIMIT = 10
+_KEY_FAILURE_WINDOW = 60.0
+_KEY_FAILURES = {}
+_KEY_FAILURES_LOCK = threading.Lock()
+
+
+def _key_failure_times(now):
+    times = _KEY_FAILURES.get(request.remote_addr or "?", [])
+    return [t for t in times if now - t < _KEY_FAILURE_WINDOW]
+
+
+def _key_attempts_blocked():
+    now = time.monotonic()
+    with _KEY_FAILURES_LOCK:
+        recent = _key_failure_times(now)
+        _KEY_FAILURES[request.remote_addr or "?"] = recent
+        return len(recent) >= _KEY_FAILURE_LIMIT
+
+
+def _record_key_failure():
+    now = time.monotonic()
+    with _KEY_FAILURES_LOCK:
+        recent = _key_failure_times(now)
+        recent.append(now)
+        _KEY_FAILURES[request.remote_addr or "?"] = recent
+        if len(_KEY_FAILURES) > 4096:  # bound memory under address churn
+            _KEY_FAILURES.pop(next(iter(_KEY_FAILURES)))
+
 
 def _request_from_own_origin():
     """True unless the browser says this request comes from another origin (SEC-02).
@@ -6411,19 +6476,25 @@ def _check_api_key():
     # redirect entirely and let the request proceed directly.  WebSocket
     # handshakes never follow redirects, so /ws/* must be exempt too.
     url_key = request.args.get("apikey")
+    header_key = request.headers.get("X-Api-Key")
+    if (url_key or header_key) and _key_attempts_blocked():
+        return jsonify({"error": "Too many failed API key attempts; try again later."}), 429
     if url_key and secrets.compare_digest(url_key, api_key):
-        _mark_session_authenticated()
         if request.path.startswith("/api/") or request.path == "/video" or request.path.startswith("/ws/"):
+            # Authorizes this request only: a key in an API URL never mints a year-long
+            # browser session (SEC-10).
             return None
+        _mark_session_authenticated()
         from flask import redirect
         params = {key: values for key, values in request.args.lists() if key != "apikey"}
         clean_url = _safe_same_site_redirect_target(request.path, params)
         return redirect(clean_url)
 
     # Check X-Api-Key header (slicer / programmatic access)
-    header_key = request.headers.get("X-Api-Key")
     if header_key and secrets.compare_digest(header_key, api_key):
         return None
+    if url_key or header_key:
+        _record_key_failure()
 
     # Read-only requests outside /api/ pass here: "/" renders a locked page for an
     # unauthenticated browser (app_root), and /video and /ws/* check auth in their handlers.

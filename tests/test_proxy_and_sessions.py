@@ -1,0 +1,70 @@
+"""Reverse-proxy support, Secure cookies and API-key probing (SEC-09, FEAT-03, SEC-10).
+
+- ``ANKERCTL_TRUST_PROXY`` enables ProxyFix (one hop: Caddy on the same host), so the client
+  address and scheme come from X-Forwarded-*; the session cookie is then Secure by default.
+- Cookie flags parse booleans case-insensitively (Flask's from_prefixed_env ignored "True").
+- A key in an /api/ URL authorizes that request only; it never mints a browser session.
+- Repeated wrong keys from one client are throttled (429), even if a later key is right.
+"""
+
+import flask
+import pytest
+
+import web
+from web import app
+
+from test_security_validation import API_KEY, _install_security_state, _restore_security_state
+
+
+@pytest.mark.parametrize(
+    "env, secure, proxied",
+    [
+        ({}, False, False),
+        ({"ANKERCTL_TRUST_PROXY": "true"}, True, True),
+        ({"ANKERCTL_TRUST_PROXY": "1", "FLASK_SESSION_COOKIE_SECURE": "false"}, False, True),
+        ({"FLASK_SESSION_COOKIE_SECURE": "True"}, True, False),
+        ({"SESSION_COOKIE_SECURE": "YES"}, True, False),
+        ({"FLASK_SESSION_COOKIE_SECURE": "garbage"}, False, False),
+    ],
+)
+def test_proxy_and_cookie_configuration(env, secure, proxied):
+    fresh = flask.Flask("t")
+    web._configure_proxy_and_cookies(fresh, env)
+    assert fresh.config["SESSION_COOKIE_SECURE"] is secure
+    assert (type(fresh.wsgi_app).__name__ == "ProxyFix") is proxied
+
+
+@pytest.fixture
+def secured(tmp_path):
+    state = _install_security_state(tmp_path)
+    web._KEY_FAILURES.clear()
+    try:
+        yield app.test_client()
+    finally:
+        web._KEY_FAILURES.clear()
+        _restore_security_state(*state)
+
+
+def test_api_url_key_does_not_mint_a_session(secured):
+    assert secured.get(f"/api/printers?apikey={API_KEY}").status_code != 401
+    assert secured.get("/api/printers").status_code == 401  # no cookie was issued
+    with secured.session_transaction() as sess:
+        assert not sess.get("authenticated")
+
+
+def test_page_url_key_still_signs_the_browser_in(secured):
+    resp = secured.get(f"/?apikey={API_KEY}")
+    assert resp.status_code == 302
+    assert secured.get("/api/printers").status_code != 401
+
+
+def test_wrong_keys_are_throttled_per_client(secured):
+    env = {"REMOTE_ADDR": "203.0.113.7"}
+    for _ in range(web._KEY_FAILURE_LIMIT):
+        assert secured.get("/api/printers", headers={"X-Api-Key": "wrong"}, environ_base=env).status_code == 401
+    assert secured.get("/api/printers", headers={"X-Api-Key": "wrong"}, environ_base=env).status_code == 429
+    # Even the right key is refused during the lockout, so the answer cannot confirm a guess.
+    assert secured.get("/api/printers", headers={"X-Api-Key": API_KEY}, environ_base=env).status_code == 429
+    # Another client is unaffected.
+    other = {"REMOTE_ADDR": "203.0.113.8"}
+    assert secured.get("/api/printers", headers={"X-Api-Key": API_KEY}, environ_base=other).status_code != 429

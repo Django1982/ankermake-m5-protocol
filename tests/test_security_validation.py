@@ -328,8 +328,12 @@ class TestAuthenticationBypass:
 
         assert response.status_code == 401
 
-    def test_api_key_query_string_bootstraps_session_and_strips_url(self, tmp_path):
-        """Valid URL API key authenticates API requests directly and still seeds the session."""
+    def test_api_key_query_string_authorizes_only_that_request(self, tmp_path):
+        """A URL API key on an /api/ path authorizes that request but mints no session (SEC-10).
+
+        Browsers sign in through a page URL (/?apikey=); an API URL key is for programmatic
+        clients (Home Assistant, Frigate) and must not leave a year-long cookie behind.
+        """
         client = app.test_client()
         old_values, old_svc, old_filaments = _install_security_state(tmp_path)
         try:
@@ -338,20 +342,20 @@ class TestAuthenticationBypass:
             assert "Location" not in response.headers
 
             with client.session_transaction() as session:
-                assert session["authenticated"] is True
+                assert not session.get("authenticated")
 
             session_response = client.get("/api/filaments")
         finally:
             _restore_security_state(old_values, old_svc, old_filaments)
 
-        assert session_response.status_code == 200
+        assert session_response.status_code == 401
 
     def test_api_key_session_survives_browser_restart(self, tmp_path):
         """A ?apikey= login yields a persistent cookie, not one that dies with the browser."""
         client = app.test_client()
         old_values, old_svc, old_filaments = _install_security_state(tmp_path)
         try:
-            response = client.get(f"/api/filaments?apikey={API_KEY}")
+            response = client.get(f"/?apikey={API_KEY}")  # browser sign-in (page URL)
             with client.session_transaction() as session:
                 assert session.permanent is True
         finally:
@@ -380,7 +384,7 @@ class TestAuthenticationBypass:
         client = app.test_client()
         old_values, old_svc, old_filaments = _install_security_state(tmp_path)
         try:
-            client.get(f"/api/filaments?apikey={API_KEY}")
+            client.get(f"/?apikey={API_KEY}")  # browser sign-in (page URL)
             assert client.get("/api/filaments").status_code == 200
 
             app.config["api_key"] = "rotated-key-0123456789abcdef"
@@ -408,7 +412,7 @@ class TestAuthenticationBypass:
         client = app.test_client()
         old_values, old_svc, old_filaments = _install_security_state(tmp_path)
         try:
-            client.get(f"/api/filaments?apikey={API_KEY}")
+            client.get(f"/?apikey={API_KEY}")  # browser sign-in (page URL)
             with client.session_transaction() as session:
                 stored = dict(session)
         finally:
