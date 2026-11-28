@@ -883,9 +883,8 @@ class TimelapseService:
         if host in {"0.0.0.0", "::"}:
             host = "127.0.0.1"
         port = os.getenv("FLASK_PORT") or "4470"
-        api_key = app.config.get("api_key")
-        # Pass the key via HTTP header so it never lands in ffmpeg's argv/URL
-        extra_headers = f"X-Api-Key: {api_key}\r\n" if api_key else None
+        # Authenticate to /video with the internal token, never the API key (SEC-08).
+        extra_headers = web._internal_video_header()
 
         # Snapshot the session: finish_capture() may end it while ffmpeg runs.
         with self._lock:
@@ -920,7 +919,6 @@ class TimelapseService:
                 frame_path,
                 host=host,
                 port=port,
-                api_key=api_key,
                 timeout=_SNAPSHOT_TIMEOUT,
                 for_timelapse=(effective_source == web.camera.CAMERA_SOURCE_PRINTER),
                 extra_headers=extra_headers,

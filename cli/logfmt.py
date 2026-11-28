@@ -1,6 +1,8 @@
 import click
 import logging
 
+import cli.redact
+
 
 class ColorFormatter(logging.Formatter):
 
@@ -44,6 +46,7 @@ class ExitOnExceptionHandler(logging.StreamHandler):
 
 def setup_logging(level=logging.INFO, log_dir=None):
     handlers = [ExitOnExceptionHandler()]
+    cli.redact.install()  # every record is redacted before any handler writes it (SEC-08)
 
     if log_dir:
         import os

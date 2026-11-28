@@ -272,6 +272,7 @@ import web.platform
 import web.timelapse_settings
 import web.util
 
+import cli.redact
 import cli.util
 import cli.config
 import cli.countrycodes
@@ -645,6 +646,27 @@ def _mark_session_authenticated():
     session.permanent = True
     session["authenticated"] = True
     session["api_key_fp"] = _api_key_fingerprint(app.config.get("api_key"))
+
+
+_INTERNAL_VIDEO_HEADER = "X-Ankerctl-Internal-Video"
+
+
+def _internal_video_header():
+    """Header line internal ffmpeg readers send to /video (SEC-08).
+
+    A random per-process token, accepted only by /video, so internal processes never carry the
+    API key in their argv (readable by any local user in /proc/<pid>/cmdline).
+    """
+    token = app.config.get("internal_video_token")
+    if not token:
+        token = app.config.setdefault("internal_video_token", secrets.token_urlsafe(32))
+    return f"{_INTERNAL_VIDEO_HEADER}: {token}"
+
+
+def _is_internal_video_request():
+    token = app.config.get("internal_video_token")
+    supplied = request.headers.get(_INTERNAL_VIDEO_HEADER, "")
+    return bool(token and supplied and secrets.compare_digest(supplied, token))
 
 
 def _api_key_fingerprint(api_key):
@@ -2891,6 +2913,7 @@ def video_download():
         _qry = request.args.get("apikey", "")
         authed = (
             _session_is_authenticated()
+            or _is_internal_video_request()
             or (_hdr and secrets.compare_digest(_hdr, api_key))
             or (_qry and secrets.compare_digest(_qry, api_key))
         )
@@ -3601,7 +3624,9 @@ def _enrich_camera_integration(camera_config, printer_index):
     pi = int(printer_index)
     suffix = f"?printer_index={pi}"
     if api_key:
-        suffix += f"&apikey={api_key}"
+        # A placeholder, never the key: these URLs are shown for copying into Home Assistant
+        # or Frigate, and a settings response must not hand out the master key (SEC-08).
+        suffix += "&apikey=YOUR_API_KEY"
     integration["stream_url"] = f"{base}/api/camera/stream{suffix}"
     integration["snapshot_url"] = f"{base}/api/snapshot{suffix}"
     if camera_config.get("printer_supported") and camera_config.get("external_configured"):
@@ -4637,15 +4662,13 @@ def _capture_selected_camera_snapshot_temp(camera_settings, *, scale=None, for_t
 
     temp_path = web.camera.create_temp_snapshot_file()
     host, port = _local_web_host_port()
-    api_key = app.config.get("api_key")
-    extra_headers = f"X-Api-Key: {api_key}\r\n" if api_key else None
+    extra_headers = _internal_video_header()
     web.camera.capture_camera_snapshot_to_file(
         camera_settings,
         ffmpeg_path,
         temp_path,
         host=host,
         port=port,
-        api_key=api_key,
         timeout=SNAPSHOT_FFMPEG_TIMEOUT_SEC,
         for_timelapse=for_timelapse,
         scale=scale,
@@ -4743,7 +4766,6 @@ def app_api_camera_stream():
             return {"error": "ffmpeg not installed"}, 500
 
         flask_host, flask_port = _local_web_host_port()
-        api_key = app.config.get("api_key")
 
         # The prewarm blocks until frames flow (~4s cold start). Werkzeug buffers
         # headers together with the first body chunk, so HA/Frigate would time
@@ -4756,7 +4778,7 @@ def app_api_camera_stream():
                 f"http://{flask_host}:{flask_port}/video"
                 f"?for_timelapse=1&printer_index={printer_index}"
             )
-            extra_headers = f"X-Api-Key: {api_key}\r\n" if api_key else None
+            extra_headers = _internal_video_header()
             try:
                 proc = web.camera.open_printer_mjpeg_stream(
                     ffmpeg_path,
@@ -5902,6 +5924,8 @@ def webserver(config, printer_index, host, port, insecure=False, **kwargs):
     # Resolve API key: ENV var takes precedence over config file
     api_key = cli.config.resolve_api_key(config)
     app.config["api_key"] = api_key
+    cli.redact.set_secrets([api_key])
+    cli.redact.install()
     if api_key:
         log.info("API key authentication enabled")
     else:

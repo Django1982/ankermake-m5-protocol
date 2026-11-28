@@ -225,15 +225,18 @@ def create_temp_snapshot_file():
     return temp_path
 
 
-def build_printer_video_url(host, port, api_key=None, *, for_timelapse=False, printer_index=None):
+def build_printer_video_url(host, port, *, for_timelapse=False, printer_index=None):
+    """URL of the local /video stream for internal ffmpeg readers.
+
+    It never carries the API key: callers authenticate with ``web._internal_video_header()``
+    in ffmpeg's ``-headers``, so the key cannot appear in a process's argv (SEC-08).
+    """
     url = f"http://{host}:{port}/video"
     query = []
     if for_timelapse:
         query.append("for_timelapse=1")
     if printer_index is not None:
         query.append(f"printer_index={int(printer_index)}")
-    if api_key:
-        query.append(f"apikey={quote(api_key, safe='')}")
     if query:
         url = f"{url}?{'&'.join(query)}"
     return url
@@ -483,7 +486,6 @@ def _capture_camera_snapshot_to_file(
     *,
     host,
     port,
-    api_key=None,
     timeout=30,
     for_timelapse=False,
     scale=None,
@@ -494,7 +496,6 @@ def _capture_camera_snapshot_to_file(
         input_url = build_printer_video_url(
             host,
             port,
-            None if extra_headers else api_key,
             for_timelapse=for_timelapse,
             printer_index=(camera_settings or {}).get("printer_index"),
         )
