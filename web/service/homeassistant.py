@@ -151,6 +151,11 @@ class HomeAssistantService:
             self._discovery_prefix = new_discovery_prefix
             self._topic_prefix = new_topic_prefix
             # Env vars take precedence over config file values
+            new_tls = bool(cfg.get("mqtt_tls"))
+            new_ca = cfg.get("mqtt_ca_cert") or None
+            if self._client and (new_tls != getattr(self, "_mqtt_tls", False) or new_ca != getattr(self, "_mqtt_ca_cert", None)):
+                need_restart = action is None
+            self._mqtt_tls, self._mqtt_ca_cert = new_tls, new_ca
             self._ha_base_url = (os.getenv("HA_BASE_URL") or cfg.get("ha_base_url", "")).rstrip("/")
             self._ha_token = os.getenv("HA_TOKEN") or cfg.get("ha_token", "")
 
@@ -199,6 +204,7 @@ class HomeAssistantService:
 
             if self._user:
                 self._client.username_pw_set(self._user, self._password)
+            self._apply_tls(self._client)
 
             self._client.on_connect = self._on_connect
             self._client.on_disconnect = self._on_disconnect
@@ -667,6 +673,11 @@ class HomeAssistantService:
         mjpeg_url = f"http://{flask_host}:{flask_port}/api/camera/stream?{params}"
         snapshot_url = f"http://{flask_host}:{flask_port}/api/snapshot?{params}"
         return mjpeg_url, snapshot_url
+
+    def _apply_tls(self, client):
+        """Use TLS to the MQTT broker when configured (credentials are otherwise cleartext)."""
+        if getattr(self, "_mqtt_tls", False):
+            client.tls_set(ca_certs=getattr(self, "_mqtt_ca_cert", None))
 
     @staticmethod
     def _ha_opener():

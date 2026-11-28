@@ -1,5 +1,6 @@
 import logging as log
 import os
+import re
 import tempfile
 from urllib.parse import urlparse
 
@@ -10,6 +11,7 @@ from .events import EVENT_ENV_OVERRIDES, EVENT_TITLES
 
 # Attachments are snapshots ankerctl writes to the temp directory, or printer preview URLs.
 _ATTACHMENT_MAX_BYTES = 10 * 1024 * 1024
+_TEMPLATE_FIELD_RE = re.compile(r"(?<!\{)\{([A-Za-z_][A-Za-z0-9_]*)\}(?!\})")
 
 
 def _allowed_local_attachment(path):
@@ -183,7 +185,11 @@ class AppriseClient:
         if not template:
             return self._fallback_template(event, payload)
         data = payload if isinstance(payload, dict) else {}
-        return template.format_map(SafeDict(data))
+        # Plain {name} substitution only (SEC-14): str.format_map also honours format specs
+        # ("{f:999999999}" allocates gigabytes) and attribute/index lookups on the values.
+        return _TEMPLATE_FIELD_RE.sub(
+            lambda m: str(data[m.group(1)]) if m.group(1) in data else m.group(0), template
+        )
 
     def send(self, event, payload=None, title=None, body=None, attachments=None):
         if not self.is_enabled():

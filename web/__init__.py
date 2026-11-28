@@ -3638,6 +3638,26 @@ def app_api_ankerctl_config_upload_rate():
     }
 
 
+# Write-only secrets in settings responses (SEC-14): GET returns this placeholder and a *_set
+# flag; a POST carrying the placeholder back keeps the stored value.
+_SECRET_MASK = "********"
+_HA_SECRET_FIELDS = ("mqtt_password", "ha_token")
+_APPRISE_SECRET_FIELDS = ("key",)
+
+
+def _mask_secrets(data, fields):
+    out = dict(data or {})
+    for field in fields:
+        out[f"{field}_set"] = bool(out.get(field))
+        if out.get(field):
+            out[field] = _SECRET_MASK
+    return out
+
+
+def _drop_masked_secrets(payload, fields):
+    return {k: v for k, v in payload.items() if not (k in fields and v == _SECRET_MASK)}
+
+
 @app.get("/api/notifications/settings")
 def app_api_notifications_settings():
     config = app.config["config"]
@@ -3646,7 +3666,7 @@ def app_api_notifications_settings():
             return {"error": "No printers configured"}, 400
         apprise_config = _resolve_apprise(cfg)
 
-    return {"apprise": apprise_config}
+    return {"apprise": _mask_secrets(apprise_config, _APPRISE_SECRET_FIELDS)}
 
 
 @app.post("/api/notifications/settings")
@@ -3659,6 +3679,7 @@ def app_api_notifications_settings_update():
     apprise_payload = payload.get("apprise") if "apprise" in payload else payload
     if not isinstance(apprise_payload, dict):
         return {"error": "Invalid apprise payload"}, 400
+    apprise_payload = _drop_masked_secrets(apprise_payload, _APPRISE_SECRET_FIELDS)
 
     with config.modify() as cfg:
         if not cfg:
@@ -3670,7 +3691,7 @@ def app_api_notifications_settings_update():
         notifications["apprise"] = apprise_config
         cfg.notifications = notifications
 
-    return {"status": "ok", "apprise": apprise_config}
+    return {"status": "ok", "apprise": _mask_secrets(apprise_config, _APPRISE_SECRET_FIELDS)}
 
 
 @app.post("/api/notifications/test")
@@ -3682,6 +3703,8 @@ def app_api_notifications_test():
         apprise_payload = payload.get("apprise") if "apprise" in payload else payload
         if apprise_payload is not None and not isinstance(apprise_payload, dict):
             return {"error": "Invalid apprise payload"}, 400
+        if isinstance(apprise_payload, dict):
+            apprise_payload = _drop_masked_secrets(apprise_payload, _APPRISE_SECRET_FIELDS)
 
     with config.open() as cfg:
         if not cfg:
@@ -3843,7 +3866,7 @@ def app_api_settings_mqtt():
             getattr(cfg, "home_assistant", {}),
             cli.model.default_home_assistant_config()
         )
-    return {"home_assistant": ha_config}
+    return {"home_assistant": _mask_secrets(ha_config, _HA_SECRET_FIELDS)}
 
 
 @app.post("/api/settings/mqtt")
@@ -3856,6 +3879,7 @@ def app_api_settings_mqtt_update():
     ha_payload = payload.get("home_assistant") if "home_assistant" in payload else payload
     if not isinstance(ha_payload, dict):
         return {"error": "Invalid home_assistant payload"}, 400
+    ha_payload = _drop_masked_secrets(ha_payload, _HA_SECRET_FIELDS)
 
     if "mqtt_port" in ha_payload:
         try:
@@ -3882,7 +3906,7 @@ def app_api_settings_mqtt_update():
         if mqtt and mqtt.ha:
             mqtt.ha.reload_config(config)
 
-    return {"status": "ok", "home_assistant": new_config}
+    return {"status": "ok", "home_assistant": _mask_secrets(new_config, _HA_SECRET_FIELDS)}
 
 
 @app.get("/api/settings/filament-service")
