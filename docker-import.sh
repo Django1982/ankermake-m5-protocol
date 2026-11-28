@@ -36,7 +36,7 @@ for root in "${APPDATA}" "${HOME}"; do
                 # verified (no -k) (SEC-16).
                 dest="/tmp/ankerctl-import-$$"
                 docker cp -L "${name}" "${CONTAINER}:${dest}"
-                if docker exec -it "${CONTAINER}" /app/ankerctl.py config import "${dest}"; then
+                if docker exec -it -u ankerctl "${CONTAINER}" /app/ankerctl.py config import "${dest}"; then
                     docker exec "${CONTAINER}" rm -f "${dest}"
                     echo "Configuration imported successfully. Restarting container..."
                     docker restart "${CONTAINER}"
