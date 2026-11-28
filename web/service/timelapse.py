@@ -553,7 +553,14 @@ class TimelapseService:
                     "Timelapse: skipping capture because no camera source is ready for this printer"
                 )
                 return
-
+            keep_thread = (
+                self._current_dir is not None
+                and self._current_filename == filename
+            )
+        if not keep_thread:
+            # Join outside self._lock: the capture thread takes it.
+            self._stop_capture_thread()
+        with self._lock:
             active_same_capture = (
                 self._current_dir is not None
                 and self._current_filename == filename
@@ -581,7 +588,9 @@ class TimelapseService:
                     f"({self._frame_count} existing frames)"
                 )
             else:
-                self._stop_capture_thread()
+                # Normally already stopped above; never leave a second
+                # thread running if one appeared in between.
+                self._detach_capture_thread_locked()
                 self._automatic_pause_reason = None
                 self._manual_pause_requested = False
                 self._capture_pause_reason = None
@@ -638,10 +647,13 @@ class TimelapseService:
                 self._write_meta(self._current_dir, filename, 0)
                 self._frame_count = 0
 
-            self._stop_event.clear()
+            # A fresh event per thread: a detached thread that is still
+            # finishing keeps its own (set) event and cannot be revived.
+            self._stop_event = threading.Event()
 
             self._capture_thread = threading.Thread(
                 target=self._capture_loop,
+                args=(self._stop_event,),
                 daemon=True,
                 name="timelapse-capture",
             )
@@ -658,7 +670,9 @@ class TimelapseService:
                 f"Timelapse: previous capture for '{stale_filename}' was never "
                 f"finalized ({stale_frame_count} frames), recovering it"
             )
-            self._finalize_now(stale_dir, stale_filename, stale_frame_count, suffix="_recovered")
+            self._spawn_finalize_thread(
+                stale_dir, stale_filename, stale_frame_count, suffix="_recovered"
+            )
 
     def finish_capture(self, final=False):
         """Stop capture and assemble video.
@@ -675,8 +689,8 @@ class TimelapseService:
         assemble_dir = None
         assemble_filename = None
         assemble_frame_count = 0
+        self._stop_capture_thread()
         with self._lock:
-            self._stop_capture_thread()
             self._automatic_pause_reason = None
             self._manual_pause_requested = False
             self._capture_pause_reason = None
@@ -706,13 +720,9 @@ class TimelapseService:
             self._capture_camera = None
         if final and assemble_dir:
             if assemble_frame_count > 0:
-                t = threading.Thread(
-                    target=self._finalize_now,
-                    args=(assemble_dir, assemble_filename, assemble_frame_count),
-                    daemon=True,
-                    name="timelapse-assemble",
+                self._spawn_finalize_thread(
+                    assemble_dir, assemble_filename, assemble_frame_count
                 )
-                t.start()
             else:
                 log.info("Timelapse: no frames captured, skipping finalization")
                 self._cleanup_dir(assemble_dir)
@@ -721,6 +731,19 @@ class TimelapseService:
         """Assemble video immediately (runs in dedicated background thread)."""
         self._finalize_capture_dir(dir_path, filename, frame_count, suffix=suffix)
 
+    def _spawn_finalize_thread(self, dir_path, filename, frame_count, suffix=""):
+        """Assemble on a background thread.
+
+        The capture entry points run on the MQTT worker under
+        MqttQueue._state_lock, and ffmpeg can take minutes on a Pi.
+        """
+        threading.Thread(
+            target=self._finalize_now,
+            args=(dir_path, filename, frame_count, suffix),
+            daemon=True,
+            name="timelapse-assemble",
+        ).start()
+
     def fail_capture(self):
         """Stop capture on failure — assemble partial timelapse if frames exist."""
         if not self._enabled:
@@ -728,8 +751,8 @@ class TimelapseService:
         assemble_dir = None
         assemble_filename = None
         assemble_frame_count = 0
+        self._stop_capture_thread()
         with self._lock:
-            self._stop_capture_thread()
             self._automatic_pause_reason = None
             self._manual_pause_requested = False
             self._capture_pause_reason = None
@@ -751,9 +774,8 @@ class TimelapseService:
                 self._cleanup_temp()
             self._disable_video_for_timelapse()
             self._capture_camera = None
-        # Assemble outside the lock — ffmpeg can take up to 120 s
         if assemble_dir:
-            self._finalize_capture_dir(
+            self._spawn_finalize_thread(
                 assemble_dir,
                 assemble_filename,
                 assemble_frame_count,
@@ -775,32 +797,51 @@ class TimelapseService:
                 return
             self._disable_video_for_timelapse()
 
-    def _stop_capture_thread(self):
-        if self._capture_thread and self._capture_thread.is_alive():
-            self._stop_event.set()
-            self._capture_thread.join(timeout=_SNAPSHOT_TIMEOUT + 2)
+    def _detach_capture_thread_locked(self):
+        """Signal the capture thread to stop and drop its handle (caller holds self._lock)."""
+        thread = self._capture_thread
         self._capture_thread = None
+        self._stop_event.set()
+        return thread
 
-    def _capture_loop(self):
+    def _stop_capture_thread(self):
+        """Stop the capture thread and wait for it.
+
+        Must be called WITHOUT self._lock held: the capture thread takes the
+        lock (pause checks, recovery state), so joining under it deadlocks
+        for the whole join timeout.
+        """
+        with self._lock:
+            thread = self._detach_capture_thread_locked()
+        if (
+            thread is not None
+            and thread is not threading.current_thread()
+            and thread.is_alive()
+        ):
+            thread.join(timeout=_SNAPSHOT_TIMEOUT + 2)
+
+    def _capture_loop(self, stop_event=None):
         """Periodically capture snapshots from the video stream."""
+        if stop_event is None:
+            stop_event = self._stop_event
         try:
-            while not self._stop_event.is_set():
+            while not stop_event.is_set():
                 if self.is_capture_paused():
-                    self._stop_event.wait(min(self._interval, 1.0))
+                    stop_event.wait(min(self._interval, 1.0))
                     continue
                 try:
                     self._take_snapshot()
                 except Exception as err:
                     log.warning(f"Timelapse: snapshot failed: {err}")
-                self._stop_event.wait(self._interval)
+                stop_event.wait(self._interval)
         except Exception as err:
             log.warning(f"Timelapse: capture loop crashed: {err}")
         finally:
-            # No lock here: _stop_capture_thread() holds self._lock while
-            # joining this thread, so acquiring it here would deadlock the
-            # join until its timeout. Plain attribute assignment is atomic
-            # under the GIL, so this is safe without the lock.
-            self._capture_thread = None
+            # Only clear our own handle: a detached thread finishing late
+            # must not clobber the handle of the capture that replaced it.
+            with self._lock:
+                if self._capture_thread is threading.current_thread():
+                    self._capture_thread = None
 
     def _take_snapshot(self):
         """Capture a single frame using ffmpeg."""
@@ -825,6 +866,13 @@ class TimelapseService:
         # Pass the key via HTTP header so it never lands in ffmpeg's argv/URL
         extra_headers = f"X-Api-Key: {api_key}\r\n" if api_key else None
 
+        # Snapshot the session: finish_capture() may end it while ffmpeg runs.
+        with self._lock:
+            current_dir = self._current_dir
+            frame_index = self._frame_count
+        if current_dir is None:
+            return
+
         # Per-snapshot light control: turn on, wait for camera to adjust, then shoot
         vq = (
             web.get_video_service(self._printer_index)
@@ -839,7 +887,7 @@ class TimelapseService:
                 web.set_printer_light_state(True, self._printer_index)
                 time.sleep(1.5)
 
-        frame_path = os.path.join(self._current_dir, f"frame_{self._frame_count:05d}.jpg")
+        frame_path = os.path.join(current_dir, f"frame_{frame_index:05d}.jpg")
         try:
             if effective_source == web.camera.CAMERA_SOURCE_PRINTER and not self._await_video_frame():
                 log.debug("Timelapse: no recent video frame, skipping snapshot")
@@ -857,8 +905,18 @@ class TimelapseService:
                 extra_headers=extra_headers,
             )
             self._set_recovery_state(False)
-            self._frame_count += 1
-            self._write_meta(self._current_dir, self._current_filename, self._frame_count)
+            with self._lock:
+                same_session = self._current_dir == current_dir
+                if same_session:
+                    self._frame_count += 1
+                    self._write_meta(current_dir, self._current_filename, self._frame_count)
+            if not same_session:
+                # The session ended (or was replaced) while ffmpeg ran.
+                log.debug("Timelapse: discarding snapshot that outlived its capture session")
+                try:
+                    os.remove(frame_path)
+                except OSError:
+                    pass
         except web.camera.CameraCaptureError as err:
             try:
                 os.remove(frame_path)

@@ -476,7 +476,7 @@ def test_timelapse_start_capture_resumes_pending_session(monkeypatch, tmp_path):
     calls = []
 
     class FakeThread:
-        def __init__(self, target=None, daemon=None, name=None):
+        def __init__(self, target=None, args=(), daemon=None, name=None):
             self.target = target
 
         def start(self):
@@ -556,7 +556,7 @@ def test_timelapse_start_capture_same_active_file_restarts_dead_thread(monkeypat
             return False
 
     class FakeThread:
-        def __init__(self, target=None, daemon=None, name=None):
+        def __init__(self, target=None, args=(), daemon=None, name=None):
             self.target = target
 
         def start(self):
@@ -693,7 +693,7 @@ def test_capture_thread_crash_clears_ref(tmp_path):
             raise CaptureLoopCrash("Simulated fatal crash")
 
     svc._take_snapshot = crashing_snapshot
-    svc._capture_thread = object()
+    svc._capture_thread = threading.current_thread()
 
     with pytest.raises(CaptureLoopCrash, match="Simulated fatal crash"):
         svc._capture_loop()
@@ -719,10 +719,9 @@ def test_stop_capture_thread_clears_stale_dead_thread_reference(tmp_path):
 
 
 def test_stop_capture_thread_returns_quickly_with_active_capture_thread(tmp_path):
-    """_stop_capture_thread() is called from finish_capture()/fail_capture()/
-    start_capture() while holding self._lock. _capture_loop()'s finally block
-    must clear _capture_thread without acquiring that lock, otherwise the
-    join() below stalls for the full _SNAPSHOT_TIMEOUT + 2 (12s)."""
+    """_stop_capture_thread() signals the capture thread and joins it outside
+    self._lock (the capture thread takes that lock), so it returns as soon as
+    the thread wakes instead of stalling for _SNAPSHOT_TIMEOUT + 2 (12s)."""
     import threading
 
     config_mgr = SimpleNamespace(config_root=str(tmp_path))
@@ -738,10 +737,9 @@ def test_stop_capture_thread_returns_quickly_with_active_capture_thread(tmp_path
     # Give the capture thread time to enter its long wait().
     time.sleep(0.1)
 
-    with svc._lock:
-        start = time.monotonic()
-        svc._stop_capture_thread()
-        elapsed = time.monotonic() - start
+    start = time.monotonic()
+    svc._stop_capture_thread()
+    elapsed = time.monotonic() - start
 
     assert elapsed < 1.0, f"_stop_capture_thread blocked for {elapsed:.2f}s"
     assert svc._capture_thread is None
@@ -1049,7 +1047,7 @@ def test_start_capture_finalizes_stale_current_dir_for_different_filename(monkey
     svc._frame_count = 1
 
     class FakeThread:
-        def __init__(self, target=None, daemon=None, name=None):
+        def __init__(self, target=None, args=(), daemon=None, name=None):
             pass
 
         def start(self):
@@ -1066,8 +1064,8 @@ def test_start_capture_finalizes_stale_current_dir_for_different_filename(monkey
     monkeypatch.setattr(TimelapseService, "_stop_capture_thread", lambda self: None)
     monkeypatch.setattr("web.service.timelapse.threading.Thread", FakeThread)
     monkeypatch.setattr(
-        svc, "_finalize_now",
-        lambda d, f, c, **kw: finalized.append((d, f, c, kw.get("suffix"))),
+        svc, "_spawn_finalize_thread",
+        lambda d, f, c, suffix="": finalized.append((d, f, c, suffix)),
     )
 
     svc.start_capture("job_b.gcode")
@@ -1088,7 +1086,7 @@ def test_start_capture_discards_stale_current_dir_without_frames(monkeypatch, tm
     svc._frame_count = 0
 
     class FakeThread:
-        def __init__(self, target=None, daemon=None, name=None):
+        def __init__(self, target=None, args=(), daemon=None, name=None):
             pass
 
         def start(self):
@@ -1105,8 +1103,8 @@ def test_start_capture_discards_stale_current_dir_without_frames(monkeypatch, tm
     monkeypatch.setattr(TimelapseService, "_stop_capture_thread", lambda self: None)
     monkeypatch.setattr("web.service.timelapse.threading.Thread", FakeThread)
     monkeypatch.setattr(
-        svc, "_finalize_now",
-        lambda d, f, c, **kw: finalized.append((d, f, c, kw.get("suffix"))),
+        svc, "_spawn_finalize_thread",
+        lambda d, f, c, suffix="": finalized.append((d, f, c, suffix)),
     )
 
     svc.start_capture("job_b.gcode")
