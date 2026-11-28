@@ -322,7 +322,9 @@ def test_config_login_route_returns_inline_error(monkeypatch):
     assert response.get_json() == {"error": "Login failed: invalid email or password"}
 
 
-def test_server_reload_uses_pending_flash_message():
+def test_server_reload_uses_pending_flash_message(monkeypatch):
+    # Service registration is covered by test_server_reload_services.py.
+    monkeypatch.setattr(web_module, "register_services", lambda flask_app: None)
     client = app.test_client()
     old_config = app.config.get("config")
     old_svc = app.svc

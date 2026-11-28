@@ -3190,6 +3190,14 @@ def app_api_ankerctl_server_reload():
             session["_flashes"].clear()
 
         printer_index = app.config.get("printer_index", 0)
+        if not 0 <= printer_index < len(cfg.printers):
+            # The reloaded config has fewer printers than before; fall back to the first.
+            log.warning(
+                f"Active printer index {printer_index} is out of range for "
+                f"{len(cfg.printers)} configured printer(s); using printer 0"
+            )
+            printer_index = 0
+            app.config["printer_index"] = printer_index
         active_model = cfg.printers[printer_index].model if printer_index < len(cfg.printers) else None
         app.config["video_supported"] = bool(active_model and active_model not in PRINTERS_WITHOUT_CAMERA)
         unsupported = active_model in UNSUPPORTED_PRINTERS
@@ -3200,8 +3208,9 @@ def app_api_ankerctl_server_reload():
                 "only supported printers will get background MQTT observers."
             )
 
-        if not app.svc.svcs:
-            register_services(app)
+        # Always reconcile: register_services() is idempotent, adds services for newly
+        # added printers and stops those of printers no longer in the config.
+        register_services(app)
 
         try:
             app.svc.restart_all(await_ready=False)
