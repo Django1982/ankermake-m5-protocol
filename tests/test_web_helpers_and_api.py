@@ -354,8 +354,9 @@ def test_server_reload_uses_pending_flash_message(monkeypatch):
                 "message": "Configuration imported from open eufyMake Studio for user@example.com with 1 printer.",
                 "category": "success",
             }
+            sess["reload_token"] = "test-token"  # as issued by ankerctl's own redirect (SEC-12)
 
-        response = client.get("/api/ankerctl/server/reload")
+        response = client.get("/api/ankerctl/server/reload?token=test-token")
         with client.session_transaction() as sess:
             flashes = sess.get("_flashes", [])
     finally:

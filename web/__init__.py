@@ -3255,7 +3255,7 @@ def app_api_ankerctl_config_upload():
         web.config.config_import(file, app.config["config"])
         _mark_session_authenticated()
         _queue_post_reload_flash(_config_import_status_message("imported", "selected login file"), "success")
-        return web.util.flash_redirect(url_for('app_api_ankerctl_server_reload'))
+        return web.util.flash_redirect(_reload_url())
     except web.config.ConfigImportError as err:
         log.exception(f"Config import failed: {err}")
         return web.util.flash_redirect(url_for('app_root'), f"Config import failed: {err}", "danger")
@@ -3282,7 +3282,7 @@ def app_api_ankerctl_config_import_slicer():
             web.config.config_import(SimpleNamespace(stream=fh), app.config["config"])
         _mark_session_authenticated()
         _queue_post_reload_flash(_config_import_status_message("imported", "open eufyMake Studio"), "success")
-        return web.util.flash_redirect(url_for('app_api_ankerctl_server_reload'))
+        return web.util.flash_redirect(_reload_url())
     except web.config.ConfigImportError as err:
         log.exception(f"Slicer cache import failed: {err}")
         return web.util.flash_redirect(
@@ -3324,7 +3324,7 @@ def app_api_ankerctl_config_login():
         )
         _mark_session_authenticated()
         _queue_post_reload_flash(_config_import_status_message("fetched", "AnkerMake server"), "success")
-        return jsonify({"redirect": url_for('app_api_ankerctl_server_reload')})
+        return jsonify({"redirect": _reload_url()})
     except web.config.ConfigImportError as err:
         if err.captcha:
             return jsonify({"captcha_id": err.captcha["id"], "captcha_url": err.captcha["img"]})
@@ -3336,6 +3336,22 @@ def app_api_ankerctl_config_login():
         return jsonify({"error": "An unexpected error occurred while logging in. Check server logs for details."})
 
 
+def _reload_url():
+    """URL of the service reload with a one-time token bound to this session (SEC-12).
+
+    The reload is a GET (ankerctl redirects there after a config import), so it must not be
+    triggerable by an <img>, prefetch or foreign link: only URLs issued here carry the token.
+    """
+    token = secrets.token_urlsafe(16)
+    session["reload_token"] = token
+    return url_for("app_api_ankerctl_server_reload", token=token)
+
+
+@app.context_processor
+def _inject_reload_url():
+    return {"reload_url": _reload_url}
+
+
 @app.get("/api/ankerctl/server/reload")
 def app_api_ankerctl_server_reload():
     """
@@ -3344,6 +3360,10 @@ def app_api_ankerctl_server_reload():
     Returns:
         A HTML redirect response
     """
+    expected = session.pop("reload_token", None)
+    supplied = request.args.get("token", "")
+    if not (expected and supplied and secrets.compare_digest(supplied, expected)):
+        return {"error": "Reload link expired or invalid; reload from the Setup page."}, 403
     config = app.config["config"]
 
     with config.open() as cfg:
@@ -3931,26 +3951,26 @@ def app_api_settings_filament_service_advanced_open():
     }
 
 
-# GCode prefixes that are unsafe to send while a print is active
-_UNSAFE_GCODE_PREFIXES = {"G0", "G1", "G2", "G3", "G28", "G29", "G90", "G91", "G92", "M18", "M84"}
+# G-code commands unsafe while a print is active: motion, homing, levelling, positioning
+# mode, motor disable, emergency stop and EEPROM factory reset.
+_UNSAFE_GCODES = {("G", n) for n in (0, 1, 2, 3, 28, 29, 90, 91, 92)} | {("M", n) for n in (18, 84, 112, 502)}
+# Optional line number, then the command letter and number; Marlin accepts zero padding
+# (G01) and no space before the first parameter (G1X10), so match on the parsed code (SEC-13).
+_GCODE_COMMAND_RE = re.compile(r"^\s*(?:N\d+\s*)?([GM])0*(\d+)(?![\d.])(.*)$", re.IGNORECASE)
+_M420_DISABLE_RE = re.compile(r"S\s*0+(?:\.0*)?(?![\d.])", re.IGNORECASE)
 
 
 def _gcode_unsafe_while_printing(line):
-    parts = line.upper().split()
-    if not parts:
+    code = line.split(";", 1)[0].split("*", 1)[0]  # drop comment and checksum
+    m = _GCODE_COMMAND_RE.match(code)
+    if not m:
         return False
-    if parts[0] in _UNSAFE_GCODE_PREFIXES:
+    letter, number, rest = m.group(1).upper(), int(m.group(2)), m.group(3)
+    if (letter, number) in _UNSAFE_GCODES:
         return True
-    if parts[0] == "M420":
-        # M420 S0 disables bed-mesh compensation mid-print; M420 V (query) is
-        # harmless and used by the bed-leveling feature, so only block S0.
-        rest = parts[1:]
-        for i, tok in enumerate(rest):
-            if tok == "S0":
-                return True
-            if tok == "S" and i + 1 < len(rest) and rest[i + 1] == "0":
-                return True
-    return False
+    # M420 S0 disables bed-mesh compensation mid-print; M420 V (query) is harmless and used
+    # by the bed-leveling feature, so only the disable form is blocked.
+    return (letter, number) == ("M", 420) and bool(_M420_DISABLE_RE.search(rest))
 
 
 @app.post("/api/printer/gcode")
@@ -4042,7 +4062,6 @@ def app_api_printer_autolevel():
 @app.post("/api/mqtt/reconnect")
 def app_api_mqtt_reconnect():
     """Cancel MQTT reconnect back-off and attempt connection immediately."""
-    _check_api_key()
     printer_index = _requested_printer_index()
     mqtt_svc = get_mqtt_service(printer_index)
     if mqtt_svc is None:
@@ -6422,3 +6441,11 @@ def _check_api_key():
 
     # Unauthorized
     return jsonify({"error": "Unauthorized. Provide API key via X-Api-Key header or ?apikey= parameter."}), 401
+
+
+# Authentication runs before every other request hook, so an unauthenticated request gets 401
+# and never learns printer state from a 503 (SEC-12). Order: origin check, then the API key.
+_hooks = app.before_request_funcs.setdefault(None, [])
+for _hook in (_check_api_key, _check_request_origin):
+    _hooks.remove(_hook)
+    _hooks.insert(0, _hook)
