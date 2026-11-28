@@ -3242,6 +3242,11 @@ def app_api_ankerctl_config_upload():
     Returns:
         A HTML redirect response
     """
+    # Check the declared size before touching request.files: Werkzeug would otherwise parse a
+    # body of up to MAX_CONTENT_LENGTH into a temporary file first (SEC-06).
+    limit = web.config.MAX_LOGIN_FILE_BYTES + 64 * 1024  # file plus multipart framing
+    if request.content_length is None or request.content_length > limit:
+        return {"error": f"Login file is too large (must be under {web.config.MAX_LOGIN_FILE_BYTES // (1024 * 1024)}MB)"}, 413
     if "login_file" not in request.files:
         return web.util.flash_redirect(url_for('app_root'), "No file found", "danger")
     file = request.files["login_file"]
