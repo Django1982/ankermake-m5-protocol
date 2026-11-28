@@ -11,6 +11,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 
 import cli.util
+from web.lib.sqlite_recovery import is_corruption, quarantine_database
 
 log = logging.getLogger("history")
 
@@ -82,25 +83,21 @@ class PrintHistory:
         return os.path.join(os.path.dirname(os.path.abspath(db_path)), "gcode_archive")
 
     def _recreate_db_after_corruption(self, exc):
+        """Replace the database only for genuine corruption, keeping the old files.
+
+        Transient errors (locked, read-only, disk full, I/O) are re-raised untouched: the data
+        on disk is intact, and deleting it is the one unrecoverable response.
+        """
         db_path = os.fspath(self._db_path)
-        if db_path == ":memory:":
+        if db_path == ":memory:" or not is_corruption(exc):
             raise exc
-        log.warning(f"History: database corruption detected at {db_path}: {exc}. Recreating database.")
-        try:
-            if self._conn is not None:
-                try:
-                    self._conn.close()
-                except Exception:
-                    pass
-                self._conn = None
-            os.unlink(db_path)
-        except FileNotFoundError:
-            pass
-        for suffix in ("-wal", "-shm"):
+        if self._conn is not None:
             try:
-                os.unlink(db_path + suffix)
-            except FileNotFoundError:
+                self._conn.close()
+            except Exception:
                 pass
+            self._conn = None
+        quarantine_database(db_path, "History")
 
     def _open_connection(self):
         """Open (or reopen) the persistent SQLite connection."""
