@@ -623,6 +623,23 @@ def _record_printer_alert(
 # Session cookie security
 app.config['SESSION_COOKIE_SAMESITE'] = 'Strict'
 app.config['SESSION_COOKIE_HTTPONLY'] = True
+# A logged-in browser stays logged in for a year (renewed on every request) unless
+# FLASK_PERMANENT_SESSION_LIFETIME (seconds) was given, which from_prefixed_env applied.
+if "FLASK_PERMANENT_SESSION_LIFETIME" not in os.environ:
+    from datetime import timedelta as _timedelta
+    app.config['PERMANENT_SESSION_LIFETIME'] = _timedelta(days=365)
+
+
+def _mark_session_authenticated():
+    """Record a successful login in a persistent session cookie.
+
+    Without ``session.permanent`` Flask issues a browser-session cookie, so the
+    API-key login is lost whenever the browser closes and every write then fails
+    with 401. The lifetime is PERMANENT_SESSION_LIFETIME, set above.
+    """
+    session.permanent = True
+    session["authenticated"] = True
+
 app.record_printer_alert = _record_printer_alert
 
 # Resolve log directory once: honour env var, fall back to None on bare metal
@@ -3151,7 +3168,7 @@ def app_api_ankerctl_config_upload():
 
     try:
         web.config.config_import(file, app.config["config"])
-        session["authenticated"] = True
+        _mark_session_authenticated()
         _queue_post_reload_flash(_config_import_status_message("imported", "selected login file"), "success")
         return web.util.flash_redirect(url_for('app_api_ankerctl_server_reload'))
     except web.config.ConfigImportError as err:
@@ -3178,7 +3195,7 @@ def app_api_ankerctl_config_import_slicer():
     try:
         with open(login_path, "rb") as fh:
             web.config.config_import(SimpleNamespace(stream=fh), app.config["config"])
-        session["authenticated"] = True
+        _mark_session_authenticated()
         _queue_post_reload_flash(_config_import_status_message("imported", "open eufyMake Studio"), "success")
         return web.util.flash_redirect(url_for('app_api_ankerctl_server_reload'))
     except web.config.ConfigImportError as err:
@@ -3220,7 +3237,7 @@ def app_api_ankerctl_config_login():
             form_data.get('login_captcha_text', ''),
             app.config["config"],
         )
-        session["authenticated"] = True
+        _mark_session_authenticated()
         _queue_post_reload_flash(_config_import_status_message("fetched", "AnkerMake server"), "success")
         return jsonify({"redirect": url_for('app_api_ankerctl_server_reload')})
     except web.config.ConfigImportError as err:
@@ -6203,7 +6220,7 @@ def _check_api_key():
     # handshakes never follow redirects, so /ws/* must be exempt too.
     url_key = request.args.get("apikey")
     if url_key and secrets.compare_digest(url_key, api_key):
-        session["authenticated"] = True
+        _mark_session_authenticated()
         if request.path.startswith("/api/") or request.path == "/video" or request.path.startswith("/ws/"):
             return None
         from flask import redirect

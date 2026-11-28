@@ -345,6 +345,21 @@ class TestAuthenticationBypass:
 
         assert session_response.status_code == 200
 
+    def test_api_key_session_survives_browser_restart(self, tmp_path):
+        """A ?apikey= login yields a persistent cookie, not one that dies with the browser."""
+        client = app.test_client()
+        old_values, old_svc, old_filaments = _install_security_state(tmp_path)
+        try:
+            response = client.get(f"/api/filaments?apikey={API_KEY}")
+            with client.session_transaction() as session:
+                assert session.permanent is True
+        finally:
+            _restore_security_state(old_values, old_svc, old_filaments)
+
+        cookie = response.headers.get("Set-Cookie", "")
+        assert "Expires=" in cookie
+        assert app.permanent_session_lifetime.days == 365
+
     def test_session_cookie_allows_browser_access_to_protected_endpoint(self, tmp_path):
         """Authenticated browser session can access protected GET endpoints."""
         client = app.test_client()
