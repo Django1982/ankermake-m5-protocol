@@ -1,4 +1,5 @@
 import os
+import threading
 from datetime import datetime, timedelta, timezone
 
 from web.service.history import PrintHistory
@@ -436,3 +437,54 @@ def test_delete_entries_removes_selected_rows_and_unreferenced_archives(tmp_path
     assert history.get_entry(second_id) is not None
     assert first_archive_path is not None and not os.path.exists(first_archive_path)
     assert second_archive_path is not None and os.path.exists(second_archive_path)
+
+
+def test_connect_waits_for_other_lock_holders(tmp_path):
+    """_connect() must serialize on the store's lock, not rely on callers taking it.
+
+    The shared connection is opened with check_same_thread=False; two threads
+    inside one implicit transaction raise "cannot start a transaction within a
+    transaction" (the background history-prune thread vs. a direct _connect()).
+    """
+    history = PrintHistory(db_path=tmp_path / "history.db")
+    holding, release, entered = threading.Event(), threading.Event(), threading.Event()
+
+    def holder():
+        with history._lock:
+            holding.set()
+            release.wait(5)
+
+    def user():
+        with history._connect():
+            entered.set()
+
+    t_holder = threading.Thread(target=holder)
+    t_holder.start()
+    assert holding.wait(5)
+    t_user = threading.Thread(target=user)
+    t_user.start()
+    try:
+        assert not entered.wait(0.3), "_connect() entered while another thread held the lock"
+    finally:
+        release.set()
+        t_holder.join(5)
+        t_user.join(5)
+    assert entered.is_set()
+
+
+def test_direct_connect_does_not_race_background_prune(tmp_path):
+    """Regression: record_start's prune thread and a direct _connect() never collide."""
+    errors = []
+    for trial in range(50):
+        history = PrintHistory(db_path=tmp_path / f"h{trial}.db", retention_days=1)
+        row_id = history.record_start("x.gcode", task_id="t")
+        try:
+            with history._connect() as conn:
+                conn.execute("UPDATE print_history SET started_at=? WHERE id=?", ("2000-01-01", row_id))
+        except Exception as exc:  # noqa: BLE001 -- collect any sqlite error
+            errors.append(repr(exc))
+        for thread in threading.enumerate():
+            if thread.name == "history-prune":
+                thread.join(5)
+        history.close()
+    assert errors == []

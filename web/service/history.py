@@ -145,16 +145,26 @@ class PrintHistory:
 
     @contextlib.contextmanager
     def _connect(self):
-        """Yield the persistent connection; auto-commits on clean exit, rolls back on exception."""
-        conn = self._conn
-        if conn is None:
-            raise RuntimeError("History: database connection is closed")
-        try:
-            yield conn
-            conn.commit()
-        except BaseException:
-            conn.rollback()
-            raise
+        """Yield the persistent connection; auto-commits on clean exit, rolls back on exception.
+
+        Holds ``self._lock`` for the whole transaction.  The connection is shared
+        across threads (``check_same_thread=False``), so two threads inside one
+        implicit transaction corrupt it ("cannot start a transaction within a
+        transaction", "cannot commit - no transaction is active").  Taking the lock
+        here, instead of trusting every caller to, closes that race for the
+        background ``history-prune`` thread too.  It is an RLock, so callers that
+        already hold it are unaffected.
+        """
+        with self._lock:
+            conn = self._conn
+            if conn is None:
+                raise RuntimeError("History: database connection is closed")
+            try:
+                yield conn
+                conn.commit()
+            except BaseException:
+                conn.rollback()
+                raise
 
     def close(self):
         """Close the persistent connection. Call from worker_stop / teardown."""
