@@ -2932,6 +2932,14 @@ def app_root():
     """
     Renders the html template for the root route, which is the homepage of the Flask app
     """
+    # With an API key configured, an unauthenticated browser gets a locked page: the full
+    # template embeds the account email, printer serials, LAN IPs, MACs, P2P identifiers and
+    # the install path (SEC-05), and its API calls would be refused anyway.
+    api_key = app.config.get("api_key")
+    header_key = request.headers.get("X-Api-Key")
+    header_ok = bool(api_key and header_key and secrets.compare_digest(header_key, api_key))
+    if api_key and not header_ok and not _session_is_authenticated():
+        return render_template("locked.html")
     config = app.config["config"]
     with config.open() as cfg:
         printers_list = []
@@ -6109,6 +6117,14 @@ def add_security_headers(response):
 
 # GET endpoints that modify state or expose sensitive debug information
 # and therefore require auth even though they are GET requests.
+# With an API key configured, every GET under /api/ requires authentication except these.
+# Deny by default: a new route is protected unless it is added here deliberately
+# (tests/test_auth_coverage.py enumerates app.url_map to enforce it).  /api/version is the
+# OctoPrint-compatible connection test slicers call; /api/health is a liveness probe.
+_PUBLIC_API_GET_PATHS = {"/api/health", "/api/version"}
+
+# Kept as documentation and for tests: paths that were explicitly protected before the
+# deny-by-default rule.  Everything here is under /api/ and therefore still protected.
 _PROTECTED_GET_PATHS = {
     "/api/ankerctl/server/reload",
     "/api/console/logs",
@@ -6261,25 +6277,11 @@ def _check_api_key():
     if header_key and secrets.compare_digest(header_key, api_key):
         return None
 
-    # Allow read-only (GET/HEAD/OPTIONS) unless the path is explicitly protected.
-    # Also protect any path under /api/debug/ (prefix match for dynamic segments).
-    is_debug_path = request.path.startswith("/api/debug/")
-    is_timelapse_path = (
-        request.path.startswith("/api/timelapse/")
-        or request.path.startswith("/api/timelapse-snapshot/")
-    )
-    # /api/history/<id>/thumbnail proxies the same outbound preview_url fetch
-    # as /api/files/printer/thumbnail; the id varies so it can't live in
-    # _PROTECTED_GET_PATHS as an exact match.
-    is_history_thumbnail_path = (
-        request.path.startswith("/api/history/") and request.path.endswith("/thumbnail")
-    )
-    if (
-        request.method in ("GET", "HEAD", "OPTIONS")
-        and request.path not in _PROTECTED_GET_PATHS
-        and not is_debug_path
-        and not is_timelapse_path
-        and not is_history_thumbnail_path
+    # Read-only requests outside /api/ pass here: "/" renders a locked page for an
+    # unauthenticated browser (app_root), and /video and /ws/* check auth in their handlers.
+    # Under /api/, reads are denied by default (SEC-05); only _PUBLIC_API_GET_PATHS are open.
+    if request.method in ("GET", "HEAD", "OPTIONS") and (
+        not request.path.startswith("/api/") or request.path in _PUBLIC_API_GET_PATHS
     ):
         return None
 
