@@ -684,6 +684,7 @@ def _mark_session_authenticated():
     The session also records a fingerprint of the API key in force, so changing
     the key logs out every browser that authenticated with the old one.
     """
+    session.clear()  # a sign-in starts a fresh session: nothing planted earlier survives it
     session.permanent = True
     session["authenticated"] = True
     session["api_key_fp"] = _api_key_fingerprint(app.config.get("api_key"))
@@ -710,6 +711,17 @@ def _is_internal_video_request():
     return bool(token and supplied and secrets.compare_digest(supplied, token))
 
 
+def _internal_error(exc, context="Internal error"):
+    """Log ``exc`` with a reference id and return a generic 500 body (SEC-17).
+
+    Exception text can carry file paths and library internals; the client gets the context
+    and the reference, the log gets the details.
+    """
+    ref = secrets.token_hex(4)
+    log.error("%s [ref %s]: %s", context, ref, exc, exc_info=exc)
+    return {"error": f"{context} (ref {ref}); see the server log."}, 500
+
+
 def _api_key_fingerprint(api_key):
     """HMAC-SHA256 of the API key under the Flask secret, truncated to 128 bits.
 
@@ -719,7 +731,9 @@ def _api_key_fingerprint(api_key):
     secret = app.secret_key
     if isinstance(secret, str):
         secret = secret.encode("utf-8")
-    return hmac.new(secret, (api_key or "").encode("utf-8"), hashlib.sha256).hexdigest()[:32]
+    # A domain label keeps this MAC distinct from any other use of the Flask secret (SEC-17).
+    message = b"ankerctl-api-key-fp-v1:" + (api_key or "").encode("utf-8")
+    return hmac.new(secret, message, hashlib.sha256).hexdigest()[:32]
 
 
 def _session_is_authenticated():
@@ -2939,7 +2953,7 @@ def ctrl(sock):
             else:
                 log.warning(f"Invalid 'video_profile' value (expected str): {msg['video_profile']!r}")
         elif "quality" in msg:
-            if isinstance(msg["quality"], int):
+            if isinstance(msg["quality"], int) and not isinstance(msg["quality"], bool):
                 with borrow_videoqueue(printer_index) as vq:
                     vq.api_video_mode(msg["quality"])
             else:
@@ -3965,6 +3979,11 @@ def app_api_settings_filament_service_advanced():
 
 @app.post("/api/settings/filament-service/advanced/open")
 def app_api_settings_filament_service_advanced_open():
+    # Launching a desktop program on the server is only meaningful for someone sitting at it:
+    # refuse proxied or remote requests (SEC-11). They can edit the returned config instead.
+    if request.remote_addr not in ("127.0.0.1", "::1") or request.headers.get("X-Forwarded-For"):
+        return {"error": "Opening files on the server is only available from the server itself; "
+                         "edit filament_swap_commands.json in the ankerctl config directory."}, 403
     config_data, path, created = _ensure_filament_swap_advanced_config()
     if path is None:
         return {"error": "No local config path is available for advanced filament swap commands"}, 500
@@ -3972,7 +3991,7 @@ def app_api_settings_filament_service_advanced_open():
     try:
         opened = _open_file_with_default_app(path)
     except OSError as exc:
-        return {"error": f"Could not open advanced filament swap command config: {exc}"}, 500
+        return _internal_error(exc, "Could not open the advanced filament swap command config")
 
     if not opened:
         return {"error": f"No system file opener found. Edit this file manually: {path}"}, 500
@@ -4810,9 +4829,9 @@ def app_api_camera_frame():
     except subprocess.TimeoutExpired:
         return {"error": "Camera frame timed out waiting for a response."}, 504
     except RuntimeError as exc:
-        return {"error": str(exc)}, 500
+        return _internal_error(exc)
     except OSError as exc:
-        return {"error": f"Camera frame capture failed: {exc}"}, 500
+        return _internal_error(exc, "Camera frame capture failed")
 
     @after_this_request
     def _cleanup(response):
@@ -4998,13 +5017,13 @@ def app_api_snapshot():
         payload, status = exc.args[0]
         return payload, status
     except web.camera.CameraCaptureError as exc:
-        return {"error": f"Snapshot failed: {exc}"}, 500
+        return _internal_error(exc, "Snapshot failed")
     except subprocess.TimeoutExpired:
         return {"error": "Snapshot timed out waiting for a camera frame. Wait for the camera to respond and try again."}, 504
     except RuntimeError as exc:
-        return {"error": str(exc)}, 500
+        return _internal_error(exc)
     except OSError as err:
-        return {"error": f"Snapshot could not run ffmpeg: {err}"}, 500
+        return _internal_error(err, "Snapshot could not run ffmpeg")
     finally:
         if prewarm_vq is not None:
             prewarm_vq.viewer_disconnected()
@@ -6143,7 +6162,7 @@ if os.getenv("ANKERCTL_DEV_MODE", "false").lower() == "true":
         if not _log_dir:
             return {"error": "No log directory configured (set ANKERCTL_LOG_DIR)"}, 404
         # basic path traversal protection
-        if "/" in filename or "\\" in filename or ".." in filename:
+        if "/" in filename or "\\" in filename or ".." in filename or not filename.endswith(".log"):
             return {"error": "Invalid filename"}, 400
 
         filepath = os.path.join(_log_dir, filename)
@@ -6161,7 +6180,7 @@ if os.getenv("ANKERCTL_DEV_MODE", "false").lower() == "true":
                 content = "".join(lines)
                 return {"filename": filename, "content": content}
         except Exception as e:
-            return {"error": str(e)}, 500
+            return _internal_error(e, "Could not read the log file")
 
     @app.get("/api/debug/services")
     def app_api_debug_services():
