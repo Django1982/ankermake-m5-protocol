@@ -1,3 +1,5 @@
+import os
+
 import cli.model
 
 
@@ -43,6 +45,46 @@ def _normalize_camera_source(value):
     if source in {"printer", "external", "follow"}:
         return source
     return "follow"
+
+
+def allowed_output_roots(config_root=None):
+    """Bases a timelapse output directory may live under (SEC-04).
+
+    ``<config root>/captures`` (the default) and ``TIMELAPSE_CAPTURES_DIR``, which only the
+    administrator sets (environment, not the web API).  Returned as resolved real paths.
+    """
+    from platformdirs import PlatformDirs
+
+    roots = [os.path.join(str(PlatformDirs("ankerctl").user_config_path), "captures")]
+    if config_root:
+        roots.append(os.path.join(str(config_root), "captures"))
+    env_dir = os.getenv("TIMELAPSE_CAPTURES_DIR")
+    if env_dir and env_dir.strip():
+        roots.append(env_dir.strip())
+    resolved = []
+    for root in roots:
+        real = os.path.realpath(os.path.expanduser(root))
+        if real not in resolved:
+            resolved.append(real)
+    return resolved
+
+
+def confine_output_dir(path, config_root=None):
+    """Return ``path`` resolved, or raise ValueError if it is outside every allowed base.
+
+    Symlinks are followed before the check, so a link inside the base cannot point out of it.
+    """
+    raw = str(path or "").strip()
+    if not raw:
+        raise ValueError("Timelapse output directory is empty.")
+    real = os.path.realpath(os.path.expanduser(raw))
+    for root in allowed_output_roots(config_root):
+        if os.path.commonpath([real, root]) == root:
+            return real
+    raise ValueError(
+        "Timelapse output directory must be inside the captures directory "
+        "(<config dir>/captures or TIMELAPSE_CAPTURES_DIR)."
+    )
 
 
 def normalize_timelapse_settings(data):
@@ -96,6 +138,8 @@ def update_timelapse_settings(cfg, printer_index, payload):
         raise ValueError("No active printer is configured.")
 
     current = resolve_timelapse_settings(cfg, printer_index)
+    if "output_dir" in payload:
+        payload = {**payload, "output_dir": confine_output_dir(payload.get("output_dir"))}
     new_config = normalize_timelapse_settings({**current, **payload})
 
     root = getattr(cfg, "timelapse", None)

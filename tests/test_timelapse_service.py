@@ -987,8 +987,9 @@ def test_timelapse_service_uses_per_printer_settings_when_present(tmp_path):
 
 def test_timelapse_reload_config_applies_saved_output_dir(tmp_path):
     cfg = FakeConfigManager(tmp_path)
-    initial_dir = tmp_path / "captures-initial"
-    updated_dir = tmp_path / "captures-updated"
+    # Inside <config root>/captures: output directories outside it are refused (SEC-04).
+    initial_dir = tmp_path / "captures" / "initial"
+    updated_dir = tmp_path / "captures" / "updated"
     cfg._cfg.timelapse["output_dir"] = str(initial_dir)
 
     svc = TimelapseService(cfg)

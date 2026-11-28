@@ -123,6 +123,14 @@ class TimelapseService:
         if not target:
             return False
         try:
+            # Applies to values saved before validation existed, too (SEC-04).
+            target = web.timelapse_settings.confine_output_dir(
+                target, getattr(self._config_manager, "config_root", None)
+            )
+        except ValueError as err:
+            log.warning(f"Timelapse: refusing output directory {target!r}: {err}")
+            return False
+        try:
             os.makedirs(target, exist_ok=True)
         except OSError as err:
             log.warning(f"Timelapse: could not use output directory {target!r}: {err}")
