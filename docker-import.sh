@@ -31,12 +31,18 @@ for root in "${APPDATA}" "${HOME}"; do
             name="$root/$prefix/$suffix";
             if [ -f "${name}" ]; then
                 echo "** Importing ${name} credentials **";
-                docker cp -L "${name}" ${CONTAINER}:/tmp
-                if docker exec -it ${CONTAINER} /app/ankerctl.py -k config import /tmp/login.json; then
+                # A unique path inside the container, removed afterwards: the file is credential
+                # material. The copied file is the one imported (user_info included), and TLS is
+                # verified (no -k) (SEC-16).
+                dest="/tmp/ankerctl-import-$$"
+                docker cp -L "${name}" "${CONTAINER}:${dest}"
+                if docker exec -it "${CONTAINER}" /app/ankerctl.py config import "${dest}"; then
+                    docker exec "${CONTAINER}" rm -f "${dest}"
                     echo "Configuration imported successfully. Restarting container..."
-                    docker restart ${CONTAINER}
+                    docker restart "${CONTAINER}"
                     exit $?
                 else
+                    docker exec "${CONTAINER}" rm -f "${dest}"
                     echo "Configuration import failed :("
                 fi
             else

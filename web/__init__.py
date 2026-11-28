@@ -35,6 +35,7 @@ import math
 import os
 import re
 import secrets
+import stat
 import shutil
 import subprocess
 import threading
@@ -629,6 +630,23 @@ def _record_printer_alert(
         level=level,
         cooldown_sec=cooldown_sec,
     )
+
+def _ensure_private_secret_file(path, nbytes=24):
+    """Return the secret in ``path``, creating it 0600 from the first byte if missing (SEC-16).
+
+    An existing file with looser permissions is tightened to 0600.
+    """
+    path = Path(path)
+    try:
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    except FileExistsError:
+        if stat.S_IMODE(os.stat(path).st_mode) != 0o600:
+            os.chmod(path, 0o600)
+    else:
+        with os.fdopen(fd, "w") as fh:
+            fh.write(token(nbytes))
+    return path.read_text().strip()
+
 
 def _env_bool(env, name):
     """Parse a boolean environment value case-insensitively; None if unset or unrecognised."""
@@ -6071,11 +6089,7 @@ def webserver(config, printer_index, host, port, insecure=False, **kwargs):
     # Without the env var, the import-time key is a random ephemeral token that
     # changes on every restart.  Replace it with a value persisted in the config dir.
     if not os.getenv("FLASK_SECRET_KEY"):
-        secret_key_path = config_root / "flask_secret.key"
-        if not secret_key_path.exists():
-            secret_key_path.write_text(token(24))
-            secret_key_path.chmod(0o600)
-        persisted = secret_key_path.read_text().strip()
+        persisted = _ensure_private_secret_file(config_root / "flask_secret.key")
         app.secret_key = persisted or token(24)
 
     # Resolve API key: ENV var takes precedence over config file

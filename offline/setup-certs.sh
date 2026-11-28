@@ -28,8 +28,14 @@ EOF
 openssl x509 -req -in server-csr.pem -CA ca-cert.pem -CAkey ca-key.pem -CAcreateserial \
     -out server-cert.pem -days 365 -extfile server-ext.cnf
 
-# Mosquitto runs as UID 1883 — needs to read key
-chmod 644 server-cert.pem server-key.pem ca-cert.pem
+# Private keys are never world-readable (SEC-16, OPS-19). Mosquitto runs as UID 1883 and must
+# read the server key, so that key belongs to 1883 when this script can arrange it.
+chmod 600 ca-key.pem server-key.pem
+chmod 644 server-cert.pem ca-cert.pem
+if ! chown 1883:1883 server-key.pem 2>/dev/null; then
+    echo "NOTE: Mosquitto (UID 1883) must be able to read the server key. Run:"
+    echo "      sudo chown 1883:1883 \"$CERT_DIR/server-key.pem\""
+fi
 
 rm -f server-csr.pem server-ext.cnf
 
