@@ -23,10 +23,50 @@ _CURRENT_SCHEMA_VERSION = 1
 
 
 def _sanitize_text(value):
-    """Strip HTML tags from a string value to prevent stored XSS."""
+    """Strip HTML tags from a string value to prevent stored XSS.
+
+    The tag regex is bounded (it was unbounded once and flagged as polynomial), so tags
+    longer than its limit survive it; removing every remaining ``<`` and ``>`` closes that gap.
+    The UI escapes on output as well; this is defence in depth.
+    """
     if isinstance(value, str):
-        return _SANITIZE_RE.sub('', value)
+        return _SANITIZE_RE.sub('', value).replace("<", "").replace(">", "")
     return value
+
+
+_HEX_COLOR_RE = re.compile(r"^#[0-9A-Fa-f]{6}$")
+
+
+def _validate_types(safe):
+    """Numeric fields must be finite numbers; ``color`` must be ``#rrggbb`` (SEC-01).
+
+    SQLite stores any value in a REAL column, so a string such as ``<img onerror=...>`` used to
+    be saved as a "diameter" and later rendered into the page.  Numeric strings are converted.
+    """
+    import math
+
+    for field, value in list(safe.items()):
+        if field in _TEXT_FIELDS or value is None:
+            continue
+        if isinstance(value, bool):
+            safe[field] = int(value)
+            continue
+        if isinstance(value, str):
+            text = value.strip()
+            try:
+                number = int(text) if re.fullmatch(r"[+-]?\d+", text) else float(text)
+            except ValueError:
+                raise ValueError(f"{field} must be a number") from None
+        elif isinstance(value, (int, float)):
+            number = value
+        else:
+            raise ValueError(f"{field} must be a number")
+        if isinstance(number, float) and not math.isfinite(number):
+            raise ValueError(f"{field} must be a finite number")
+        safe[field] = number
+    color = safe.get("color")
+    if color not in (None, "") and not (isinstance(color, str) and _HEX_COLOR_RE.match(color)):
+        raise ValueError("color must be a hex colour such as #FFFFFF")
 
 
 def _normalize_required_name(value):
@@ -472,6 +512,7 @@ class FilamentStore:
             if field in safe:
                 safe[field] = _sanitize_text(safe[field])
         safe["name"] = _normalize_required_name(safe.get("name"))
+        _validate_types(safe)
         _validate_temps(safe)
         cols = ", ".join(safe.keys())
         placeholders = ", ".join("?" for _ in safe)
@@ -500,6 +541,7 @@ class FilamentStore:
                 safe[field] = _sanitize_text(safe[field])
         if "name" in safe:
             safe["name"] = _normalize_required_name(safe["name"])
+        _validate_types(safe)
         _validate_temps(safe)
         if not safe:
             return self.get(profile_id)

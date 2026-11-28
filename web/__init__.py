@@ -4305,6 +4305,22 @@ def _validate_printer_storage_path(file_path, source=None):
     return normalized_path, inferred_source
 
 
+_PREVIEW_MAX_BYTES = 5 * 1024 * 1024
+
+
+def _sniff_image_type(data):
+    """Return the image MIME type from magic bytes, or None for anything else."""
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if data.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if data[:6] in (b"GIF87a", b"GIF89a"):
+        return "image/gif"
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp"
+    return None
+
+
 def _fetch_remote_image(preview_url, timeout=10.0):
     from urllib.error import HTTPError, URLError
     from urllib.request import Request, urlopen
@@ -4316,13 +4332,19 @@ def _fetch_remote_image(preview_url, timeout=10.0):
     request_obj = Request(preview_url, headers={"User-Agent": "ankerctl"})
     try:
         with urlopen(request_obj, timeout=timeout) as remote:
-            data = remote.read()
-            content_type = remote.headers.get_content_type() if remote.headers else None
-            return data, (content_type or "image/jpeg")
+            data = remote.read(_PREVIEW_MAX_BYTES + 1)
     except HTTPError as exc:
         raise RuntimeError(f"Preview image request failed with HTTP {exc.code}") from exc
     except URLError as exc:
         raise RuntimeError(f"Preview image request failed: {exc.reason}") from exc
+    if len(data) > _PREVIEW_MAX_BYTES:
+        raise RuntimeError("Preview image is too large")
+    # The type comes from the bytes, never from the remote's Content-Type header: an upstream
+    # answering text/html or image/svg+xml must not get script run on this origin (SEC-01).
+    content_type = _sniff_image_type(data)
+    if content_type is None:
+        raise RuntimeError("Preview is not a PNG, JPEG, GIF or WebP image")
+    return data, content_type
 
 
 def _proxy_preview_image_response(preview_url):
@@ -4335,6 +4357,8 @@ def _proxy_preview_image_response(preview_url):
 
     response = Response(data, mimetype=content_type)
     response.headers["Cache-Control"] = "private, max-age=600"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Content-Security-Policy"] = "default-src 'none'; sandbox"
     return response
 
 
@@ -6137,7 +6161,11 @@ def add_security_headers(response):
     response.headers['Server'] = 'ankerctl'
     response.headers['Content-Security-Policy'] = (
         "default-src 'self'; "
-        "script-src 'self' 'unsafe-inline'; "
+        "script-src 'self'; "
+        "object-src 'none'; "
+        "base-uri 'self'; "
+        "frame-ancestors 'self'; "
+        "form-action 'self'; "
         "style-src 'self' 'unsafe-inline'; "
         "img-src 'self' data: blob:; "
         "connect-src 'self' ws: wss:; "
