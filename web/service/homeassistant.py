@@ -15,6 +15,8 @@ import time
 import urllib.error
 import urllib.request
 
+from web.lib.outbound import BlockedURL, NoRedirectHandler, check_configured_url
+
 log = logging.getLogger("homeassistant")
 
 
@@ -666,6 +668,10 @@ class HomeAssistantService:
         snapshot_url = f"http://{flask_host}:{flask_port}/api/snapshot?{params}"
         return mjpeg_url, snapshot_url
 
+    @staticmethod
+    def _ha_opener():
+        return urllib.request.build_opener(NoRedirectHandler())
+
     def _ha_rest_request(self, method, path, body=None, ha_base_url=None, ha_token=None):
         """Execute a HA REST API request via urllib.request.
 
@@ -673,6 +679,12 @@ class HomeAssistantService:
         Logs HTTP and network errors at DEBUG level (all are non-fatal).
         """
         url = f"{ha_base_url}{path}"
+        try:
+            # http(s) only (urllib also opens file:// and ftp://), never link-local/metadata.
+            check_configured_url(url, schemes={"http", "https"})
+        except BlockedURL as err:
+            log.warning(f"HA REST: refusing base URL: {err}")
+            return None
         headers = {
             "Authorization": f"Bearer {ha_token}",
             "Content-Type": "application/json",
@@ -680,8 +692,9 @@ class HomeAssistantService:
         data = json.dumps(body).encode() if body is not None else None
         req = urllib.request.Request(url, data=data, headers=headers, method=method)
         try:
-            with urllib.request.urlopen(req, timeout=10) as resp:
-                return json.loads(resp.read().decode())
+            # No redirects: urllib would forward the Authorization bearer token to the new host.
+            with self._ha_opener().open(req, timeout=10) as resp:
+                return json.loads(resp.read(1 << 20).decode())
         except urllib.error.HTTPError as err:
             log.debug(f"HA REST: {method} {path} → HTTP {err.code}: {err.reason}")
         except urllib.error.URLError as err:

@@ -106,6 +106,13 @@ def test_page_csp_forbids_inline_scripts(secured):
         assert directive in csp
 
 
+def _serve(monkeypatch, data, ctype):
+    """Fake the validating opener and the public-address check for the thumbnail proxy."""
+    opener = type("O", (), {"open": staticmethod(lambda *a, **k: _Remote(data, ctype))})()
+    monkeypatch.setattr("urllib.request.build_opener", lambda *handlers: opener)
+    monkeypatch.setattr("web.lib.outbound.check_untrusted_url", lambda url, **k: url)
+
+
 class _Remote(io.BytesIO):
     def __init__(self, data, ctype):
         super().__init__(data)
@@ -128,7 +135,7 @@ class _Remote(io.BytesIO):
     ],
 )
 def test_thumbnail_proxy_serves_only_sniffed_images(monkeypatch, data, ctype, ok):
-    monkeypatch.setattr("urllib.request.urlopen", lambda *a, **k: _Remote(data, ctype))
+    _serve(monkeypatch, data, ctype)
     with app.test_request_context():
         result = web._proxy_preview_image_response("https://example.com/p")
     if not ok:
@@ -141,7 +148,7 @@ def test_thumbnail_proxy_serves_only_sniffed_images(monkeypatch, data, ctype, ok
 
 def test_thumbnail_proxy_caps_size(monkeypatch):
     big = PNG + b"\x00" * (web._PREVIEW_MAX_BYTES + 10)
-    monkeypatch.setattr("urllib.request.urlopen", lambda *a, **k: _Remote(big, "image/png"))
+    _serve(monkeypatch, big, "image/png")
     with app.test_request_context():
         result = web._proxy_preview_image_response("https://example.com/p")
     assert isinstance(result, tuple) and result[1] >= 400

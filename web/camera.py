@@ -20,6 +20,9 @@ DEFAULT_EXTERNAL_REFRESH_SEC = 3
 PRINTERS_WITHOUT_CAMERA = {"V8110"}
 RTSP_LOW_LATENCY_INPUT_ARGS = ["-fflags", "nobuffer", "-probesize", "32768", "-analyzeduration", "0"]
 _ALLOWED_CAMERA_URL_SCHEMES = {"http", "https", "rtsp", "rtmp"}
+# ffmpeg protocols allowed for camera inputs: never "file", so a playlist or manifest served by a
+# camera URL cannot make ffmpeg read local files (SEC-03).
+FFMPEG_NETWORK_PROTOCOLS = "http,https,tcp,tls,rtsp,rtmp,udp,rtp"
 _MJPEG_STALE_READ_TIMEOUT_SEC = 10.0
 _MJPEG_READER_QUEUE_SIZE = 4
 _MJPEG_READ_DONE = object()
@@ -39,6 +42,12 @@ def _validate_camera_url(url: str, field_name: str) -> None:
         raise ValueError(
             f"{field_name} uses disallowed scheme '{scheme}'. Allowed: {', '.join(sorted(_ALLOWED_CAMERA_URL_SCHEMES))}"
         )
+    from web.lib.outbound import BlockedURL, check_configured_url
+
+    try:
+        check_configured_url(url, schemes=_ALLOWED_CAMERA_URL_SCHEMES)
+    except BlockedURL as exc:
+        raise ValueError(f"{field_name}: {exc}") from exc
 
 
 def default_camera_settings():
@@ -261,7 +270,7 @@ def _run_ffmpeg_snapshot(ffmpeg_path, input_url, output_path, *, timeout, input_
     last_stderr = ""
     scale_filter = _scale_filter(scale)
     for hint_args in attempts:
-        cmd = [ffmpeg_path, "-loglevel", "error", "-nostdin", "-y"]
+        cmd = [ffmpeg_path, "-loglevel", "error", "-nostdin", "-y", "-protocol_whitelist", FFMPEG_NETWORK_PROTOCOLS]
         if input_args:
             cmd.extend(input_args)
         cmd.extend(hint_args)
@@ -322,6 +331,8 @@ def open_external_mjpeg_stream(ffmpeg_path, input_url, *, scale=None):
         "error",
         "-nostdin",
     ]
+    _validate_camera_url(input_url, "stream_url")  # again, right before use
+    cmd.extend(["-protocol_whitelist", FFMPEG_NETWORK_PROTOCOLS])
     if input_url.lower().startswith("rtsp://"):
         cmd.extend(["-rtsp_transport", "tcp", *RTSP_LOW_LATENCY_INPUT_ARGS])
     cmd.extend(["-i", input_url, "-an", "-sn", "-dn"])

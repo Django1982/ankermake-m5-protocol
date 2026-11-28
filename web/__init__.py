@@ -4325,18 +4325,29 @@ def _fetch_remote_image(preview_url, timeout=10.0):
     from urllib.error import HTTPError, URLError
     from urllib.request import Request, urlopen
 
+    from urllib.request import build_opener
+
+    from web.lib.outbound import BlockedURL, ValidatingRedirectHandler, check_untrusted_url
+
     preview_url = str(preview_url or "").strip()
-    if not preview_url.startswith(("http://", "https://")):
-        raise ValueError("Invalid preview URL")
+    try:
+        # The preview URL comes from printer MQTT payloads: public http(s) targets only, and
+        # every redirect hop is re-checked (SEC-03).
+        check_untrusted_url(preview_url)
+    except BlockedURL as exc:
+        raise ValueError(f"Invalid preview URL: {exc}") from exc
 
     request_obj = Request(preview_url, headers={"User-Agent": "ankerctl"})
+    opener = build_opener(ValidatingRedirectHandler(check_untrusted_url))
     try:
-        with urlopen(request_obj, timeout=timeout) as remote:
+        with opener.open(request_obj, timeout=timeout) as remote:
             data = remote.read(_PREVIEW_MAX_BYTES + 1)
     except HTTPError as exc:
         raise RuntimeError(f"Preview image request failed with HTTP {exc.code}") from exc
     except URLError as exc:
         raise RuntimeError(f"Preview image request failed: {exc.reason}") from exc
+    except BlockedURL as exc:
+        raise RuntimeError(f"Preview image redirect refused: {exc}") from exc
     if len(data) > _PREVIEW_MAX_BYTES:
         raise RuntimeError("Preview image is too large")
     # The type comes from the bytes, never from the remote's Content-Type header: an upstream

@@ -5,7 +5,22 @@ from urllib.parse import urlparse
 
 import requests
 
+from ..outbound import BlockedURL, check_configured_url, check_untrusted_url
 from .events import EVENT_ENV_OVERRIDES, EVENT_TITLES
+
+# Attachments are snapshots ankerctl writes to the temp directory, or printer preview URLs.
+_ATTACHMENT_MAX_BYTES = 10 * 1024 * 1024
+
+
+def _allowed_local_attachment(path):
+    """Only files under the temporary directory may be attached (SEC-03).
+
+    Anything else (for example the account config) must never be readable through a
+    notification, whatever string reaches this boundary.
+    """
+    real = os.path.realpath(os.path.expanduser(str(path)))
+    base = os.path.realpath(tempfile.gettempdir())
+    return os.path.commonpath([real, base]) == base and os.path.isfile(real)
 
 DEFAULT_TIMEOUT = 10
 
@@ -216,6 +231,12 @@ class AppriseClient:
         url = self._notify_url()
         if not url:
             return False, "Apprise server URL or key missing"
+        try:
+            # The operator's Apprise server may be on the LAN or this host, but only over
+            # http(s) and never a link-local/metadata address (SEC-03).
+            check_configured_url(url, schemes={"http", "https"})
+        except BlockedURL as err:
+            return False, f"Apprise server URL refused: {err}"
 
         tag = self._settings.get("tag")
         if isinstance(tag, str):
@@ -256,21 +277,33 @@ class AppriseClient:
                     continue
                 if _is_url(item):
                     try:
-                        response = requests.get(item, stream=True, timeout=self._timeout)
+                        check_untrusted_url(item)  # public http(s) only (SEC-03)
+                        response = requests.get(item, stream=True, timeout=self._timeout, allow_redirects=False)
                         response.raise_for_status()
+                    except BlockedURL as err:
+                        log.warning(f"Apprise attachment refused: {err}")
+                        continue
                     except requests.RequestException as err:
                         log.warning(f"Apprise attachment download failed: {item} ({err})")
                         continue
 
                     suffix = os.path.splitext(urlparse(item).path)[1]
                     temp_file = tempfile.NamedTemporaryFile(delete=False, suffix=suffix)
+                    written = 0
                     try:
                         for chunk in response.iter_content(chunk_size=8192):
                             if chunk:
+                                written += len(chunk)
+                                if written > _ATTACHMENT_MAX_BYTES:
+                                    break
                                 temp_file.write(chunk)
                     finally:
                         temp_file.close()
                         response.close()
+                    if written > _ATTACHMENT_MAX_BYTES:
+                        os.remove(temp_file.name)
+                        log.warning("Apprise attachment too large; skipped")
+                        continue
 
                     temp_paths.append(temp_file.name)
                     filename = _attachment_name_from_url(item)
@@ -280,8 +313,8 @@ class AppriseClient:
                     attach_index += 1
                 else:
                     path = os.path.expanduser(item)
-                    if not os.path.isfile(path):
-                        log.warning(f"Apprise attachment not found: {item}")
+                    if not _allowed_local_attachment(path):
+                        log.warning("Apprise attachment refused: only temporary files may be attached")
                         continue
                     fp = open(path, "rb")
                     file_handles.append(fp)
