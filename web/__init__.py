@@ -2454,6 +2454,20 @@ from web.service.filament import FilamentStore
 # autopep8: on
 
 
+def _ws_request_authorized():
+    """True if this WebSocket handshake carries valid auth (or no API key is configured)."""
+    api_key = app.config.get("api_key")
+    if not api_key:
+        return True
+    if _session_is_authenticated():
+        return True
+    header_key = request.headers.get("X-Api-Key")
+    if header_key and secrets.compare_digest(header_key, api_key):
+        return True
+    query_key = request.args.get("apikey")
+    return bool(query_key and secrets.compare_digest(query_key, api_key))
+
+
 def _validate_ws_auth(sock):
     """Check API key auth for WebSocket routes.
 
@@ -6303,6 +6317,46 @@ def _safe_same_site_redirect_target(path, params=None):
     if not normalized.startswith("/"):
         normalized = "/" + normalized.lstrip("/")
     return normalized
+
+
+_SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
+
+
+def _request_from_own_origin():
+    """True unless the browser says this request comes from another origin (SEC-02).
+
+    Sibling hosts on the same tailnet are *same-site*, so SameSite cookies do not stop their
+    form posts or WebSocket handshakes.  ``Origin`` (sent by browsers on POST and WebSocket
+    handshakes) must name this host; without it, ``Sec-Fetch-Site`` must not say same-site or
+    cross-site.  Requests with neither header are not from a modern browser and pass.
+    """
+    from urllib.parse import urlsplit
+
+    origin = request.headers.get("Origin")
+    if origin is not None:
+        if origin == "null":
+            return False
+        return urlsplit(origin).netloc.lower() == (request.host or "").lower()
+    return request.headers.get("Sec-Fetch-Site") in (None, "", "same-origin", "none")
+
+
+@app.before_request
+def _check_request_origin():
+    """Refuse cross-origin browser writes and WebSocket handshakes; authenticate WS pre-upgrade."""
+    is_ws = request.path.startswith("/ws/")
+    if request.method in _SAFE_METHODS and not is_ws:
+        return None
+    if request.headers.get("X-Api-Key") and not is_ws:
+        # A web page cannot add a custom header cross-origin without a CORS preflight, which
+        # this server never grants, so header clients (slicers, scripts) are not forged forms.
+        return None
+    if not _request_from_own_origin():
+        log.warning("Refused cross-origin %s %s", request.method, request.path)
+        return jsonify({"error": "Cross-origin request refused"}), 403
+    if is_ws and not _ws_request_authorized():
+        # Before flask_sock completes the 101 upgrade, not after it.
+        return jsonify({"error": "Unauthorized"}), 401
+    return None
 
 
 @app.before_request
