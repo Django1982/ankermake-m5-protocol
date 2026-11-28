@@ -5415,7 +5415,7 @@ def app_api_timelapses():
     """List available timelapse videos."""
     printer_index = _requested_printer_index()
     with borrow_mqtt(printer_index) as mqtt:
-        if not mqtt:
+        if not mqtt or not mqtt.timelapse:
             return {"error": "Service unavailable"}, 503
         videos = mqtt.timelapse.list_videos()
         enabled = mqtt.timelapse.enabled
@@ -5427,7 +5427,7 @@ def app_api_timelapse_snapshots():
     """List available timelapse snapshot collections and frames."""
     printer_index = _requested_printer_index()
     with borrow_mqtt(printer_index) as mqtt:
-        if not mqtt:
+        if not mqtt or not mqtt.timelapse:
             return {"error": "Service unavailable"}, 503
         collections = mqtt.timelapse.list_snapshots()
         enabled = mqtt.timelapse.enabled
@@ -5509,7 +5509,7 @@ def app_api_timelapse_download(filename):
         return jsonify({"error": "invalid filename"}), 400
     printer_index = _requested_printer_index()
     with borrow_mqtt(printer_index) as mqtt:
-        if not mqtt:
+        if not mqtt or not mqtt.timelapse:
             return {"error": "Service unavailable"}, 503
         path = mqtt.timelapse.get_video_path(filename)
         captures_dir = os.path.realpath(mqtt.timelapse._captures_dir)
@@ -5527,7 +5527,7 @@ def app_api_timelapse_delete(filename):
         return jsonify({"error": "invalid filename"}), 400
     printer_index = _requested_printer_index()
     with borrow_mqtt(printer_index) as mqtt:
-        if not mqtt:
+        if not mqtt or not mqtt.timelapse:
             return {"error": "Service unavailable"}, 503
         captures_dir = os.path.realpath(mqtt.timelapse._captures_dir)
         path = mqtt.timelapse.get_video_path(filename)
@@ -5552,7 +5552,7 @@ def app_api_timelapse_snapshot_download(collection_id, filename):
 
     printer_index = _requested_printer_index()
     with borrow_mqtt(printer_index) as mqtt:
-        if not mqtt:
+        if not mqtt or not mqtt.timelapse:
             return {"error": "Service unavailable"}, 503
         path = mqtt.timelapse.get_snapshot_path(collection_id, filename)
         captures_dir = os.path.realpath(mqtt.timelapse._captures_dir)
@@ -5579,7 +5579,7 @@ def app_api_timelapse_snapshot_collection_delete(collection_id):
 
     printer_index = _requested_printer_index()
     with borrow_mqtt(printer_index) as mqtt:
-        if not mqtt:
+        if not mqtt or not mqtt.timelapse:
             return {"error": "Service unavailable"}, 503
         try:
             deleted = mqtt.timelapse.delete_snapshot_collection(collection_id)
@@ -5602,7 +5602,7 @@ def app_api_timelapse_snapshot_delete(collection_id, filename):
 
     printer_index = _requested_printer_index()
     with borrow_mqtt(printer_index) as mqtt:
-        if not mqtt:
+        if not mqtt or not mqtt.timelapse:
             return {"error": "Service unavailable"}, 503
         try:
             deleted = mqtt.timelapse.delete_snapshot(collection_id, filename)
