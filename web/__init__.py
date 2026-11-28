@@ -33,6 +33,7 @@ import json
 import logging
 import math
 import os
+import re
 import secrets
 import shutil
 import subprocess
@@ -520,23 +521,29 @@ def _build_runtime_state_payload(mqtt, cfg=None, printer_index=None):
     return payload
 
 
+# An absolute Windows path (drive letter or UNC) with none of cmd.exe's special characters:
+# the value is expanded inside a .bat file, so &, |, <, >, ^, (, ), !, %, " or a control
+# character would let it run commands (SEC-07).
+_WINDOWS_INSTALL_DIR_RE = re.compile(r'^(?:[A-Za-z]:\\|\\\\[^\\/:*?"<>|\x00-\x1f]+\\)[^"&|<>^()!%\x00-\x1f]*$')
+
+
 def _build_windows_launcher_bat(install_dir):
     install_dir = str(install_dir or "").strip()
     if not install_dir:
         raise ValueError("Install directory is required.")
-    if '"' in install_dir:
-        raise ValueError('Install directory cannot contain double quotes.')
-    if any(c in install_dir for c in '\r\n\x00'):
-        raise ValueError('Install directory cannot contain newline or null characters.')
+    if not _WINDOWS_INSTALL_DIR_RE.fullmatch(install_dir):
+        raise ValueError(
+            'Install directory must be an absolute Windows path (for example C:\\ankerctl) '
+            'without any of these characters: " & | < > ^ ( ) ! %'
+        )
 
-    escaped_dir = install_dir.replace("%", "%%")
     lines = [
         "@echo off",
         "setlocal",
-        f'set "ANKERCTL_DIR={escaped_dir}"',
+        f'set "ANKERCTL_DIR={install_dir}"',
         'cd /d "%ANKERCTL_DIR%" || (',
         '    echo Could not open the Ankerctl folder:',
-        '    echo %ANKERCTL_DIR%',
+        '    echo "%ANKERCTL_DIR%"',
         "    pause",
         "    exit /b 1",
         ")",
