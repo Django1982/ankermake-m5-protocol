@@ -1504,3 +1504,90 @@ def test_unsupported_device_guard_blocks_printer_control_routes():
 
     assert response.status_code == 503
     assert "not supported" in response.get_json()["error"]
+
+
+def test_external_camera_stream_stops_ffmpeg_when_body_is_never_read(monkeypatch):
+    """A response whose body is never read must not orphan ffmpeg (BUG-13)."""
+    cfg = _base_config()
+    cfg.camera = {
+        "per_printer": {
+            "SN1": {
+                "source": "external",
+                "external": {
+                    "name": "Workbench Cam",
+                    "snapshot_url": "",
+                    "stream_url": "rtsp://cam.local/live",
+                    "refresh_sec": 2,
+                },
+            }
+        }
+    }
+    client = app.test_client()
+    old_values, old_svc = _install_app_state(config=cfg, video_supported=False, videoqueue=None)
+    proc = SimpleNamespace()
+    stop_calls = []
+
+    monkeypatch.setattr("web._ffmpeg_path", lambda: "/usr/bin/ffmpeg")
+    monkeypatch.setattr("web.camera.open_external_mjpeg_stream", lambda *args, **kwargs: proc)
+    monkeypatch.setattr("web.camera.iter_mjpeg_frames", lambda proc: iter([b"jpeg-frame"]))
+    monkeypatch.setattr("web.camera.stop_external_mjpeg_stream", lambda proc: stop_calls.append(proc))
+
+    try:
+        # A HEAD request gets an empty body, so the generator never runs and
+        # its own finally block cannot reap ffmpeg.
+        # The WSGI server always closes the app iterator (PEP 3333).
+        response = client.head("/api/camera/stream", headers={"X-Api-Key": API_KEY})
+        status = response.status_code
+        response.close()
+    finally:
+        _restore_app_state(old_values, old_svc)
+
+    assert status == 200
+    assert stop_calls and all(call is proc for call in stop_calls)
+
+
+def test_snapshot_route_removes_temp_file_when_archiving_raises(monkeypatch, tmp_path):
+    """The temp JPEG is cleaned up even if the archive step blows up (BUG-13)."""
+    cfg = _base_config()
+    cfg.camera = {
+        "per_printer": {
+            "SN1": {
+                "source": "external",
+                "external": {
+                    "name": "Workbench Cam",
+                    "snapshot_url": "http://cam.local/snapshot.jpg",
+                    "stream_url": "",
+                    "refresh_sec": 2,
+                },
+            }
+        }
+    }
+    temp_paths = []
+
+    def fake_create_temp():
+        path = tmp_path / f"snap{len(temp_paths)}.jpg"
+        path.write_bytes(b"")
+        temp_paths.append(path)
+        return str(path)
+
+    def boom(path, camera_settings=None, taken_at=None):
+        raise ValueError("archive broke")
+
+    mqtt = SimpleNamespace(timelapse=SimpleNamespace(save_manual_snapshot=boom))
+    client = app.test_client()
+    old_values, old_svc = _install_app_state(config=cfg, mqtt=mqtt, video_supported=False, videoqueue=None)
+
+    monkeypatch.setattr("web._ffmpeg_path", lambda: "/usr/bin/ffmpeg")
+    monkeypatch.setattr("web.camera.create_temp_snapshot_file", fake_create_temp)
+    monkeypatch.setattr(
+        "web.camera.capture_camera_snapshot_to_file",
+        lambda camera_settings, ffmpeg_path, output_path, **kwargs: Path(output_path).write_bytes(b"jpeg"),
+    )
+
+    try:
+        response = client.get("/api/snapshot?save=1", headers={"X-Api-Key": API_KEY})
+    finally:
+        _restore_app_state(old_values, old_svc)
+
+    assert response.status_code == 500
+    assert temp_paths and not any(path.exists() for path in temp_paths)

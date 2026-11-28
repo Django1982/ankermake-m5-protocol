@@ -427,6 +427,10 @@ def iter_mjpeg_frames(proc, *, chunk_size=8192, max_buffer=4 * 1024 * 1024, stal
             if end < 0:
                 if start > 0:
                     del buffer[:start]
+                if len(buffer) > max_buffer:
+                    # A start marker with no end marker within max_buffer: drop
+                    # the partial frame instead of buffering without bound.
+                    buffer.clear()
                 break
             frame = bytes(buffer[start:end + 2])
             del buffer[:end + 2]
@@ -443,11 +447,36 @@ def stop_external_mjpeg_stream(proc):
                 proc.wait(timeout=2)
             except subprocess.TimeoutExpired:
                 proc.kill()
-    except OSError:
+                # Reap the killed process so it does not linger as a zombie.
+                proc.wait(timeout=2)
+    except (OSError, subprocess.TimeoutExpired):
         pass
+    finally:
+        stdout = getattr(proc, "stdout", None)
+        if stdout is not None:
+            try:
+                stdout.close()
+            except (OSError, ValueError):
+                pass
 
 
-def capture_camera_snapshot_to_file(
+def capture_camera_snapshot_to_file(camera_settings, ffmpeg_path, output_path, **kwargs):
+    """Capture one JPEG from the selected camera into ``output_path``.
+
+    On any failure ``output_path`` is removed before the error propagates, so a
+    caller's pre-created temp file never leaks on a timeout or capture error.
+    """
+    try:
+        _capture_camera_snapshot_to_file(camera_settings, ffmpeg_path, output_path, **kwargs)
+    except BaseException:
+        try:
+            os.remove(output_path)
+        except OSError:
+            pass
+        raise
+
+
+def _capture_camera_snapshot_to_file(
     camera_settings,
     ffmpeg_path,
     output_path,

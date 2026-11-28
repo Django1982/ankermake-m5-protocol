@@ -3500,11 +3500,12 @@ def app_api_notifications_test():
     notifier = AppriseNotifier(config, settings=apprise_config)
     attachments, cleanup = notifier.build_attachments()
 
-    client = AppriseClient(apprise_config)
-    # Manually send via _post to bypass event checks for testing
-    ok, message = client._post("Ankerctl Test", "Test notification sent from ankerctl settings page.", attachments=attachments)
-
-    notifier.cleanup_attachments(cleanup)
+    try:
+        client = AppriseClient(apprise_config)
+        # Manually send via _post to bypass event checks for testing
+        ok, message = client._post("Ankerctl Test", "Test notification sent from ankerctl settings page.", attachments=attachments)
+    finally:
+        notifier.cleanup_attachments(cleanup)
     if ok:
         return {"status": "ok", "message": message}
     return {"error": message}, 400
@@ -4713,6 +4714,15 @@ def app_api_camera_stream():
         except web.camera.CameraCaptureError as exc:
             return {"error": str(exc)}, 502
 
+        stop_once = threading.Lock()
+
+        def stop_stream():
+            # ffmpeg is already running here. If the body is never iterated
+            # (HEAD, early disconnect) generate()'s finally never runs, so the
+            # response's close hook reaps it too; whichever runs first wins.
+            if stop_once.acquire(blocking=False):
+                web.camera.stop_external_mjpeg_stream(proc)
+
         def generate():
             try:
                 for frame in web.camera.iter_mjpeg_frames(proc):
@@ -4724,13 +4734,15 @@ def app_api_camera_stream():
                         + frame + b"\r\n"
                     )
             finally:
-                web.camera.stop_external_mjpeg_stream(proc)
+                stop_stream()
 
     else:
         return {"error": "No camera source is currently active."}, 400
 
     response = Response(generate(), mimetype="multipart/x-mixed-replace; boundary=frame")
     response.headers["Cache-Control"] = "no-store"
+    if effective_source == web.camera.CAMERA_SOURCE_EXTERNAL:
+        response.call_on_close(stop_stream)
     return response
 
 
@@ -4769,6 +4781,15 @@ def app_api_snapshot():
         if prewarm_vq is not None:
             prewarm_vq.viewer_disconnected()
 
+    # Register the temp-file cleanup before anything else can fail.
+    @after_this_request
+    def _cleanup(response):
+        try:
+            os.remove(temp_path)
+        except OSError:
+            pass
+        return response
+
     taken_at = datetime.now()
     with borrow_mqtt(printer_index) as mqtt:
         timelapse = getattr(mqtt, "timelapse", None) if mqtt else None
@@ -4781,14 +4802,6 @@ def app_api_snapshot():
                 )
             except OSError as err:
                 log.warning(f"Manual snapshot archive save failed: {err}")
-
-    @after_this_request
-    def _cleanup(response):
-        try:
-            os.remove(temp_path)
-        except OSError:
-            pass
-        return response
 
     return send_file(temp_path, mimetype="image/jpeg", as_attachment=False)
 

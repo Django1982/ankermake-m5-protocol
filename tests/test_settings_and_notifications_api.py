@@ -543,3 +543,42 @@ def test_filament_service_advanced_command_config_creates_and_opens(tmp_path, mo
     assert opened.status_code == 200
     assert opened.get_json()["path"] == str(command_path)
     assert opened_paths == [command_path]
+
+
+def test_notifications_test_cleans_up_attachments_when_post_raises(monkeypatch):
+    """Snapshot attachments are removed even if the Apprise POST blows up (BUG-13)."""
+    client = app.test_client()
+    old, old_svc, _cfg, _mqtt = _install_app_state()
+    cleaned = []
+
+    class FakeNotifier:
+        def __init__(self, config, settings=None):
+            pass
+
+        def build_attachments(self):
+            return ["preview.jpg"], ["cleanup.jpg"]
+
+        def cleanup_attachments(self, paths):
+            cleaned.extend(paths)
+
+    class FakeClient:
+        def __init__(self, config):
+            pass
+
+        def _post(self, title, body, attachments=None):
+            raise ValueError("transport exploded")
+
+    monkeypatch.setattr("web.notifications.AppriseNotifier", FakeNotifier)
+    monkeypatch.setattr("web.AppriseClient", FakeClient)
+
+    try:
+        tested = client.post(
+            "/api/notifications/test",
+            json={"apprise": {"enabled": True, "server_url": "https://notify.example"}},
+            headers={"X-Api-Key": "secret-key-123456"},
+        )
+    finally:
+        _restore_app_state(old, old_svc)
+
+    assert tested.status_code == 500
+    assert cleaned == ["cleanup.jpg"]
