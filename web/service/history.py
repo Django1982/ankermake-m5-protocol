@@ -12,6 +12,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 
 import cli.util
+from cli.env import env_int
 from web.lib.sqlite_recovery import is_corruption, quarantine_database
 
 log = logging.getLogger("history")
@@ -63,8 +64,8 @@ class PrintHistory:
     def __init__(self, db_path=None, retention_days=None, max_entries=None, printer_index=None):
         self._db_path = db_path or os.path.expanduser("~/.config/ankerctl/history.db")
         self._archive_dir = self._default_archive_dir()
-        self._retention_days = int(os.getenv("PRINT_HISTORY_RETENTION_DAYS", retention_days or _DEFAULT_RETENTION_DAYS))
-        self._max_entries = int(os.getenv("PRINT_HISTORY_MAX_ENTRIES", max_entries or _DEFAULT_MAX_ENTRIES))
+        self._retention_days = env_int("PRINT_HISTORY_RETENTION_DAYS", retention_days or _DEFAULT_RETENTION_DAYS)
+        self._max_entries = env_int("PRINT_HISTORY_MAX_ENTRIES", max_entries or _DEFAULT_MAX_ENTRIES)
         self._printer_index = self._normalize_printer_index(printer_index)
         # K-1: RLock supports nested calls; persistent connection avoids per-call open/close.
         self._lock = threading.RLock()

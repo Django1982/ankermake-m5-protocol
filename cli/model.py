@@ -4,6 +4,7 @@ from datetime import datetime
 from dataclasses import MISSING, dataclass, field
 from platformdirs import PlatformDirs
 from libflagship.util import unhex, enhex
+from cli.env import env_float, env_int
 
 
 DEFAULT_UPLOAD_RATE_MBPS = 10
@@ -52,8 +53,8 @@ def default_notifications_config():
 def default_timelapse_config():
     return {
         "enabled": os.getenv("TIMELAPSE_ENABLED", "false").lower() in ("true", "1", "yes"),
-        "interval": int(os.getenv("TIMELAPSE_INTERVAL_SEC", 30)),
-        "max_videos": int(os.getenv("TIMELAPSE_MAX_VIDEOS", 10)),
+        "interval": env_int("TIMELAPSE_INTERVAL_SEC", 30),
+        "max_videos": env_int("TIMELAPSE_MAX_VIDEOS", 10),
         "save_persistent": os.getenv("TIMELAPSE_SAVE_PERSISTENT", "true").lower() in ("true", "1", "yes"),
         "output_dir": os.getenv(
             "TIMELAPSE_CAPTURES_DIR",
@@ -68,7 +69,7 @@ def default_home_assistant_config():
     return {
         "enabled": os.getenv("HA_MQTT_ENABLED", "false").lower() in ("true", "1", "yes"),
         "mqtt_host": os.getenv("HA_MQTT_HOST", "localhost"),
-        "mqtt_port": int(os.getenv("HA_MQTT_PORT", 1883)),
+        "mqtt_port": env_int("HA_MQTT_PORT", 1883),
         "mqtt_username": os.getenv("HA_MQTT_USER", ""),
         "mqtt_password": os.getenv("HA_MQTT_PASSWORD", ""),
         "discovery_prefix": os.getenv("HA_MQTT_DISCOVERY_PREFIX", "homeassistant"),
@@ -81,15 +82,15 @@ def default_home_assistant_config():
 def default_filament_service_config():
     return {
         "allow_legacy_swap": os.getenv("FILAMENT_ALLOW_LEGACY_SWAP", "false").lower() in ("true", "1", "yes"),
-        "manual_swap_preheat_temp_c": int(os.getenv("FILAMENT_MANUAL_SWAP_PREHEAT_TEMP_C", 180)),
-        "quick_move_length_mm": float(os.getenv("FILAMENT_QUICK_MOVE_LENGTH_MM", 40)),
-        "swap_prime_length_mm": float(os.getenv("FILAMENT_SWAP_PRIME_LENGTH_MM", 10)),
-        "swap_unload_length_mm": float(os.getenv("FILAMENT_SWAP_UNLOAD_LENGTH_MM", 40)),
-        "swap_load_length_mm": float(os.getenv("FILAMENT_SWAP_LOAD_LENGTH_MM", 120)),
-        "swap_home_pause_s": float(os.getenv(
+        "manual_swap_preheat_temp_c": env_int("FILAMENT_MANUAL_SWAP_PREHEAT_TEMP_C", 180),
+        "quick_move_length_mm": env_float("FILAMENT_QUICK_MOVE_LENGTH_MM", 40),
+        "swap_prime_length_mm": env_float("FILAMENT_SWAP_PRIME_LENGTH_MM", 10),
+        "swap_unload_length_mm": env_float("FILAMENT_SWAP_UNLOAD_LENGTH_MM", 40),
+        "swap_load_length_mm": env_float("FILAMENT_SWAP_LOAD_LENGTH_MM", 120),
+        "swap_home_pause_s": env_float(
             "FILAMENT_SWAP_HOME_PAUSE_S",
-            os.getenv("FILAMENT_SWAP_HOME_SETTLE_S", 70),
-        )),
+            env_float("FILAMENT_SWAP_HOME_SETTLE_S", 70),
+        ),
         "per_printer": {},
     }
 
