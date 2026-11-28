@@ -79,8 +79,11 @@ def confine_output_dir(path, config_root=None):
         raise ValueError("Timelapse output directory is empty.")
     real = os.path.realpath(os.path.expanduser(raw))
     for root in allowed_output_roots(config_root):
-        if os.path.commonpath([real, root]) == root:
-            return real
+        try:
+            if os.path.commonpath([real, root]) == root:
+                return real
+        except ValueError:  # different drives on Windows: not inside this root
+            continue
     raise ValueError(
         "Timelapse output directory must be inside the captures directory "
         "(<config dir>/captures or TIMELAPSE_CAPTURES_DIR)."
@@ -129,7 +132,7 @@ def resolve_timelapse_settings(cfg, printer_index=0):
     return normalize_timelapse_settings({**base, **raw_entry})
 
 
-def update_timelapse_settings(cfg, printer_index, payload):
+def update_timelapse_settings(cfg, printer_index, payload, config_root=None):
     if not isinstance(payload, dict):
         payload = {}
 
@@ -139,7 +142,7 @@ def update_timelapse_settings(cfg, printer_index, payload):
 
     current = resolve_timelapse_settings(cfg, printer_index)
     if "output_dir" in payload:
-        payload = {**payload, "output_dir": confine_output_dir(payload.get("output_dir"))}
+        payload = {**payload, "output_dir": confine_output_dir(payload.get("output_dir"), config_root)}
     new_config = normalize_timelapse_settings({**current, **payload})
 
     root = getattr(cfg, "timelapse", None)

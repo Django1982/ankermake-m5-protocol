@@ -57,11 +57,11 @@ def test_log_records_never_contain_the_key(secured, caplog, logger, fmt, args):
 
 def test_console_log_endpoint_never_returns_the_key(secured):
     cli.redact.install()
-    buffer = web._ensure_console_log_buffer() if hasattr(web, "_ensure_console_log_buffer") else None
-    logging.getLogger("werkzeug").warning('"GET /?apikey=%s HTTP/1.1" 200', API_KEY)
-    resp = secured.get("/api/console/logs", headers=_auth_headers())
-    assert API_KEY not in resp.get_data(as_text=True)
-    del buffer
+    web._get_console_log_buffer()  # attaches the buffer handler to the root logger
+    logging.getLogger("werkzeug").warning('"GET /?apikey=%s HTTP/1.1" 302 -', API_KEY)
+    body = secured.get("/api/console/logs", headers=_auth_headers()).get_data(as_text=True)
+    assert API_KEY not in body
+    assert "REDACTED" in body
 
 
 def test_redact_handles_urls_headers_and_literals():
@@ -88,6 +88,7 @@ def test_internal_token_is_not_the_api_key_and_only_opens_video(secured, monkeyp
     monkeypatch.setattr(web, "_printer_video_supported", lambda printer_index=None: False)
     header = web._internal_video_header()
     name, _, token = header.partition(": ")
+    token = token.strip()
     assert API_KEY not in header and len(token) >= 32
     assert secured.get("/video", headers={name: token}).status_code != 401
     assert secured.get("/video", headers={name: "wrong"}).status_code == 401

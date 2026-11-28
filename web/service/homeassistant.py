@@ -151,8 +151,7 @@ class HomeAssistantService:
             self._discovery_prefix = new_discovery_prefix
             self._topic_prefix = new_topic_prefix
             # Env vars take precedence over config file values
-            new_tls = bool(cfg.get("mqtt_tls"))
-            new_ca = cfg.get("mqtt_ca_cert") or None
+            new_tls, new_ca = self._tls_settings(cfg)
             if self._client and (new_tls != getattr(self, "_mqtt_tls", False) or new_ca != getattr(self, "_mqtt_ca_cert", None)):
                 need_restart = action is None
             self._mqtt_tls, self._mqtt_ca_cert = new_tls, new_ca
@@ -204,7 +203,12 @@ class HomeAssistantService:
 
             if self._user:
                 self._client.username_pw_set(self._user, self._password)
-            self._apply_tls(self._client)
+            try:
+                self._apply_tls(self._client)
+            except (OSError, ValueError) as err:  # missing or unreadable CA certificate
+                log.error(f"Home Assistant MQTT TLS setup failed: {err}")
+                self._client = None
+                return
 
             self._client.on_connect = self._on_connect
             self._client.on_disconnect = self._on_disconnect
@@ -673,6 +677,16 @@ class HomeAssistantService:
         mjpeg_url = f"http://{flask_host}:{flask_port}/api/camera/stream?{params}"
         snapshot_url = f"http://{flask_host}:{flask_port}/api/snapshot?{params}"
         return mjpeg_url, snapshot_url
+
+    @staticmethod
+    def _tls_settings(cfg):
+        """(use_tls, ca_cert) with HA_MQTT_TLS / HA_MQTT_CA_CERT taking precedence over config."""
+        raw = os.getenv("HA_MQTT_TLS")
+        if raw is None:
+            raw = cfg.get("mqtt_tls", False)
+        use_tls = raw if isinstance(raw, bool) else str(raw).strip().lower() in ("1", "true", "yes", "on")
+        ca = os.getenv("HA_MQTT_CA_CERT") or cfg.get("mqtt_ca_cert") or None
+        return use_tls, ca
 
     def _apply_tls(self, client):
         """Use TLS to the MQTT broker when configured (credentials are otherwise cleartext)."""

@@ -36,6 +36,8 @@ for root in "${APPDATA}" "${HOME}"; do
                 # verified (no -k) (SEC-16).
                 dest="/tmp/ankerctl-import-$$"
                 docker cp -L "${name}" "${CONTAINER}:${dest}"
+                # docker cp keeps the host owner and mode: make it readable by ankerctl only.
+                docker exec "${CONTAINER}" sh -c 'chown ankerctl:ankerctl "$1" && chmod 600 "$1"' _ "${dest}"
                 if docker exec -it -u ankerctl "${CONTAINER}" /app/ankerctl.py config import "${dest}"; then
                     docker exec "${CONTAINER}" rm -f "${dest}"
                     echo "Configuration imported successfully. Restarting container..."

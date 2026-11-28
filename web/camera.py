@@ -525,6 +525,10 @@ def _capture_camera_snapshot_to_file(
         input_url = _external_input_url(camera_settings)
         if not input_url:
             raise CameraCaptureError("External camera is selected, but no stream or snapshot URL is configured.")
+        try:
+            _validate_camera_url(input_url, "snapshot_url")  # saved settings may predate the check
+        except ValueError as exc:
+            raise CameraCaptureError(str(exc)) from exc
         rtsp_url = input_url.lower().startswith("rtsp://")
         attempt_input_args = _rtsp_snapshot_input_arg_attempts() if rtsp_url else [[]]
         last_error = None

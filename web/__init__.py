@@ -525,7 +525,7 @@ def _build_runtime_state_payload(mqtt, cfg=None, printer_index=None):
 # An absolute Windows path (drive letter or UNC) with none of cmd.exe's special characters:
 # the value is expanded inside a .bat file, so &, |, <, >, ^, (, ), !, %, " or a control
 # character would let it run commands (SEC-07).
-_WINDOWS_INSTALL_DIR_RE = re.compile(r'^(?:[A-Za-z]:\\|\\\\[^\\/:*?"<>|\x00-\x1f]+\\)[^"&|<>^()!%\x00-\x1f]*$')
+_WINDOWS_INSTALL_DIR_RE = re.compile(r'^(?:[A-Za-z]:\\|\\\\[^\\/:*?"<>|&^()!%\x00-\x1f]+\\)[^"&|<>^()!%\x00-\x1f]*$')
 
 
 def _build_windows_launcher_bat(install_dir):
@@ -720,7 +720,7 @@ def _internal_video_header():
     token = app.config.get("internal_video_token")
     if not token:
         token = app.config.setdefault("internal_video_token", secrets.token_urlsafe(32))
-    return f"{_INTERNAL_VIDEO_HEADER}: {token}"
+    return f"{_INTERNAL_VIDEO_HEADER}: {token}\r\n"  # ffmpeg -headers lines end in CRLF
 
 
 def _is_internal_video_request():
@@ -3862,6 +3862,7 @@ def app_api_settings_timelapse_update():
                 cfg,
                 printer_index,
                 tl_payload,
+                config_root=getattr(config, "config_root", None),
             )
         except ValueError as exc:
             return {"error": str(exc)}, 400
@@ -4051,12 +4052,13 @@ def app_api_settings_filament_service_advanced_open():
 _UNSAFE_GCODES = {("G", n) for n in (0, 1, 2, 3, 28, 29, 90, 91, 92)} | {("M", n) for n in (18, 84, 112, 502)}
 # Optional line number, then the command letter and number; Marlin accepts zero padding
 # (G01) and no space before the first parameter (G1X10), so match on the parsed code (SEC-13).
-_GCODE_COMMAND_RE = re.compile(r"^\s*(?:N\d+\s*)?([GM])0*(\d+)(?![\d.])(.*)$", re.IGNORECASE)
-_M420_DISABLE_RE = re.compile(r"S\s*0+(?:\.0*)?(?![\d.])", re.IGNORECASE)
+_GCODE_COMMAND_RE = re.compile(r"^\s*(?:N\s*\d+\s*)?([GM])0*(\d+)(?:\.0+)?(?![\d.])(.*)$", re.IGNORECASE)
+_GCODE_PAREN_COMMENT_RE = re.compile(r"\([^)]*\)")
+_M420_DISABLE_RE = re.compile(r"S\s*[+-]?(?:0+(?:\.0*)?|\.0+)(?![\d.])", re.IGNORECASE)
 
 
 def _gcode_unsafe_while_printing(line):
-    code = line.split(";", 1)[0].split("*", 1)[0]  # drop comment and checksum
+    code = _GCODE_PAREN_COMMENT_RE.sub(" ", line.split(";", 1)[0].split("*", 1)[0])  # comments, checksum
     m = _GCODE_COMMAND_RE.match(code)
     if not m:
         return False
@@ -4993,6 +4995,8 @@ def app_api_camera_stream():
                 stream_url,
                 scale=(1280, 720),
             )
+        except ValueError as exc:  # a stored URL that the URL checks now refuse
+            return {"error": str(exc)}, 400
         except web.camera.CameraCaptureError as exc:
             return {"error": str(exc)}, 502
 
@@ -6299,7 +6303,8 @@ def add_security_headers(response):
     response.headers['X-Frame-Options'] = 'SAMEORIGIN'
     response.headers['Referrer-Policy'] = 'strict-origin-when-cross-origin'
     response.headers['Server'] = 'ankerctl'
-    response.headers['Content-Security-Policy'] = (
+    # setdefault: responses with a stricter policy of their own (the sandboxed preview proxy) keep it.
+    response.headers.setdefault('Content-Security-Policy', (
         "default-src 'self'; "
         "script-src 'self'; "
         "object-src 'none'; "
@@ -6310,7 +6315,7 @@ def add_security_headers(response):
         "img-src 'self' data: blob:; "
         "connect-src 'self' ws: wss:; "
         "media-src 'self' blob:;"
-    )
+    ))
     return response
 
 
@@ -6482,7 +6487,11 @@ def _request_from_own_origin():
     if origin is not None:
         if origin == "null":
             return False
-        return urlsplit(origin).netloc.lower() == (request.host or "").lower()
+        parts = urlsplit(origin)
+        scheme = parts.scheme.lower()
+        if scheme not in ("http", "https") or (request.is_secure and scheme != "https"):
+            return False
+        return parts.netloc.lower() == (request.host or "").lower()
     return request.headers.get("Sec-Fetch-Site") in (None, "", "same-origin", "none")
 
 
@@ -6499,9 +6508,16 @@ def _check_request_origin():
     if not _request_from_own_origin():
         log.warning("Refused cross-origin %s %s", request.method, request.path)
         return jsonify({"error": "Cross-origin request refused"}), 403
-    if is_ws and not _ws_request_authorized():
-        # Before flask_sock completes the 101 upgrade, not after it.
-        return jsonify({"error": "Unauthorized"}), 401
+    if is_ws:
+        offered_key = request.headers.get("X-Api-Key") or request.args.get("apikey")
+        if offered_key and _key_attempts_blocked():
+            return jsonify({"error": "Too many failed API key attempts; try again later."}), 429
+        if not _ws_request_authorized():
+            # Before flask_sock completes the 101 upgrade, not after it. Wrong keys count
+            # toward the same lockout as HTTP requests.
+            if offered_key:
+                _record_key_failure()
+            return jsonify({"error": "Unauthorized"}), 401
     return None
 
 

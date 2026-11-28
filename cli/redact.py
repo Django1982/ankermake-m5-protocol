@@ -61,6 +61,10 @@ def install() -> None:
             cleaned = redact(message)
             if cleaned != message:
                 record.msg, record.args = cleaned, ()
+            if record.exc_info:
+                # Format the traceback now so the secret can be removed from it too; Formatter
+                # reuses exc_text instead of formatting exc_info again.
+                record.exc_text = redact(logging.Formatter().formatException(record.exc_info))
             return record
 
         logging.setLogRecordFactory(factory)

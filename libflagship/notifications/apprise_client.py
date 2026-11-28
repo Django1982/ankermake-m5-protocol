@@ -22,7 +22,11 @@ def _allowed_local_attachment(path):
     """
     real = os.path.realpath(os.path.expanduser(str(path)))
     base = os.path.realpath(tempfile.gettempdir())
-    return os.path.commonpath([real, base]) == base and os.path.isfile(real)
+    try:
+        inside = os.path.commonpath([real, base]) == base
+    except ValueError:  # different drives on Windows
+        return False
+    return inside and os.path.isfile(real)
 
 DEFAULT_TIMEOUT = 10
 
@@ -257,14 +261,14 @@ class AppriseClient:
             attach_result = self._post_with_attachments(url, title, body, tag_value, attach)
             if attach_result is not None:
                 return attach_result
+            # Every attachment was refused: send the text alone. The raw URLs and paths must
+            # never reach the Apprise server, which would fetch them itself.
 
         payload = {"title": title, "body": body}
         if tag_value:
             payload["tag"] = tag_value
-        if attach:
-            payload["attach"] = attach
         try:
-            response = requests.post(url, json=payload, timeout=self._timeout)
+            response = requests.post(url, json=payload, timeout=self._timeout, allow_redirects=False)
         except requests.RequestException as err:
             log.warning(f"Apprise request failed: {err}")
             return False, str(err)
@@ -334,7 +338,7 @@ class AppriseClient:
             if tag:
                 data["tag"] = tag
 
-            response = requests.post(url, data=data, files=files, timeout=self._timeout)
+            response = requests.post(url, data=data, files=files, timeout=self._timeout, allow_redirects=False)
             return self._parse_response(response)
         except requests.RequestException as err:
             log.warning(f"Apprise request failed: {err}")

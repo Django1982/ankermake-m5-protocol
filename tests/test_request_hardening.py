@@ -72,6 +72,7 @@ def test_auth_hooks_run_first():
     "G0 X10", "G1 X10", "G00 X10", "G01 X10", "G1X10", "g1 x10", "N10 G28", "N10 G28*55",
     "G2 X1 Y1 I1", "G3", "G28", "G29", "G90", "G91", "G92 E0", "M18", "M84",
     "M112", "M502", "M420 S0", "M420 S0.0", "M420 S00", "M420S0", "  G1 X1",
+    "(hi) G28", "N 10 G28", "G1.0 X10", "M420 S.0", "M420 S-0", "M420 S+0",
 ])
 def test_motion_and_reset_commands_blocked_while_printing(line):
     assert web._gcode_unsafe_while_printing(line)

@@ -41,18 +41,33 @@ def test_file_opener_refused_for_proxied_or_remote_requests(secured, monkeypatch
     assert not launched
 
 
-def test_debug_log_viewer_serves_only_log_files(monkeypatch, tmp_path):
+def test_debug_log_viewer_serves_only_log_files(tmp_path):
+    """Run in a fresh interpreter: the debug routes exist only with ANKERCTL_DEV_MODE at import."""
+    import subprocess
+    import sys
+    from pathlib import Path
+
     (tmp_path / "ankerctl.log").write_text("hello\n")
     (tmp_path / "notes.txt").write_text("not a log\n")
-    if "app_api_debug_logs_content" not in app.view_functions:
-        pytest.skip("debug routes are registered only in dev mode")
-    monkeypatch.setattr(web, "_log_dir", str(tmp_path), raising=False)
-    state = _install_security_state(tmp_path)
-    try:
-        client = app.test_client()
-        assert client.get("/api/debug/logs/notes.txt", headers=_auth_headers()).status_code == 400
-    finally:
-        _restore_security_state(*state)
+    root = Path(__file__).resolve().parents[1]
+    script = (
+        "import web\n"
+        f"web._log_dir = {str(tmp_path)!r}\n"
+        "web.app.config.update(api_key=None, login=False)\n"
+        "c = web.app.test_client()\n"
+        "print(c.get('/api/debug/logs/notes.txt').status_code, c.get('/api/debug/logs/ankerctl.log').status_code)\n"
+    )
+    env = {**__import__("os").environ, "ANKERCTL_DEV_MODE": "true", "PYTHONPATH": str(root)}
+    out = subprocess.run([sys.executable, "-c", script], cwd=root, env=env, capture_output=True, text=True, timeout=60)
+    assert out.returncode == 0, out.stderr[-2000:]
+    assert out.stdout.split()[-2:] == ["400", "200"]
+
+
+def test_ws_ctrl_rejects_boolean_quality():
+    import inspect
+
+    source = inspect.getsource(web)
+    assert 'isinstance(msg["quality"], int) and not isinstance(msg["quality"], bool)' in source
 
 
 def test_internal_error_hides_exception_text(caplog):

@@ -27,18 +27,17 @@ def _mode(path):
 
 
 def test_config_save_is_private_from_the_first_byte(tmp_path, monkeypatch):
+    """The temporary file is 0600 when it is created; no chmod afterwards (SEC-16)."""
     manager = BaseConfigManager(SimpleNamespace(user_config_path=tmp_path), classes=())
-    seen = []
-    real_replace = os.replace
-
-    def spy_replace(src, dst):
-        seen.append(_mode(src))
-        return real_replace(src, dst)
-
-    monkeypatch.setattr(os, "replace", spy_replace)
-    os.umask(0o022)
-    manager.save("default", {"a": 1})
-    assert seen == [0o600]
+    chmods = []
+    monkeypatch.setattr(os, "chmod", lambda *a, **k: chmods.append(a))
+    monkeypatch.setattr(Path, "chmod", lambda self, *a, **k: chmods.append((self, *a)))
+    old_umask = os.umask(0o022)
+    try:
+        manager.save("default", {"a": 1})
+    finally:
+        os.umask(old_umask)
+    assert not chmods, "a chmod after writing leaves a window with the umask's mode"
     assert _mode(manager.config_path("default")) == 0o600
 
 

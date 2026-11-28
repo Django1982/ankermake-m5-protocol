@@ -31,6 +31,23 @@ def _always_blocked(ip) -> bool:
     return ip.is_link_local or ip.is_multicast or ip.is_unspecified or ip.is_reserved
 
 
+def _literal_address(host: str):
+    """The IP address ``host`` spells, including the forms the C resolver also accepts.
+
+    ``ipaddress`` only knows dotted-quad IPv4, but resolvers turn hex (0xa9fea9fe), decimal
+    (2852039166), octal (0251.0376.0251.0376) and short forms (169.254.43518) into the same
+    address, so those are parsed with inet_aton, which is local and does no DNS lookup.
+    """
+    try:
+        return ipaddress.ip_address(host)
+    except ValueError:
+        pass
+    try:
+        return ipaddress.IPv4Address(socket.inet_aton(host))
+    except (OSError, ValueError):
+        return None
+
+
 def _split(url: str, schemes) -> SplitResult:
     parts = urlsplit(str(url or "").strip())
     if parts.scheme.lower() not in schemes:
@@ -45,7 +62,7 @@ def check_untrusted_url(url: str, *, schemes=frozenset({"http", "https"})) -> st
     parts = _split(url, schemes)
     try:
         infos = socket.getaddrinfo(parts.hostname, parts.port, proto=socket.IPPROTO_TCP)
-    except (socket.gaierror, UnicodeError) as exc:
+    except (socket.gaierror, UnicodeError, ValueError) as exc:  # ValueError: invalid port
         raise BlockedURL(f"cannot resolve {parts.hostname!r}") from exc
     if not infos:
         raise BlockedURL(f"cannot resolve {parts.hostname!r}")
@@ -61,10 +78,11 @@ def check_untrusted_url(url: str, *, schemes=frozenset({"http", "https"})) -> st
 def check_configured_url(url: str, *, schemes) -> str:
     """Return ``url`` if its scheme is allowed and a literal host is not a dangerous address."""
     parts = _split(url, {s.lower() for s in schemes})
-    try:
-        ip = ipaddress.ip_address(parts.hostname)
-    except ValueError:
+    ip = _literal_address(parts.hostname)
+    if ip is None:
         return url  # a host name: not resolved here (the device may be offline)
+    if getattr(ip, "ipv4_mapped", None):
+        ip = ip.ipv4_mapped
     if _always_blocked(ip):
         raise BlockedURL(f"address {parts.hostname} is not allowed")
     return url

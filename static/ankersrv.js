@@ -3432,7 +3432,7 @@ $(function () {
                 statusText += " Install ffmpeg to use the stream.";
             }
             if (integration.api_key_required) {
-                statusText += " API-key auth is active — the URLs above include your key.";
+                statusText += " API-key auth is active — replace YOUR_API_KEY in the URLs above with your key.";
             }
             statusEl.text(statusText);
         }
