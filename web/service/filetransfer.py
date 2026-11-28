@@ -45,7 +45,15 @@ class FileTransferService(Service):
             log.warning(f"Upload progress notify failed: {e}")
 
     def send_file(self, fd, user_name, rate_limit_mbps=None, start_print=True, printer_index=None):
-        raw = fd.read()
+        # Werkzeug spools large uploads to a temporary file.  Read it once, straight into a
+        # buffer of the final size with the ;TIME: marker already spliced in, instead of
+        # holding the raw upload and a patched copy at the same time (send_bytes' own
+        # patch_gcode_time then finds the marker and returns the buffer unchanged).
+        stream = getattr(fd, "stream", None)
+        if stream is not None and all(hasattr(stream, name) for name in ("seek", "read", "readline")):
+            raw = cli.util.read_upload(stream)
+        else:
+            raw = fd.read()
         return self.send_bytes(
             raw,
             fd.filename,

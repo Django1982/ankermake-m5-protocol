@@ -1,6 +1,7 @@
 """Print history service backed by SQLite."""
 
 import contextlib
+import errno
 import os
 import sqlite3
 import threading
@@ -14,6 +15,9 @@ import cli.util
 from web.lib.sqlite_recovery import is_corruption, quarantine_database
 
 log = logging.getLogger("history")
+
+# Free space to keep on the archive's filesystem after storing an upload (the SD card on a Pi).
+_ARCHIVE_MIN_FREE_BYTES = 64 * 1024 * 1024
 
 
 _DEFAULT_RETENTION_DAYS = 90
@@ -250,16 +254,29 @@ class PrintHistory:
         archive_dir = self._ensure_archive_dir()
         if not archive_dir:
             return None
-        payload = bytes(data or b"")
-        if not payload:
+        # Write the caller's buffer as-is: bytes(data) used to copy the whole upload again.
+        if not data:
             raise ValueError("Cannot archive an empty GCode upload")
+        size = len(data)
+        free = shutil.disk_usage(archive_dir).free
+        if free < size + _ARCHIVE_MIN_FREE_BYTES:
+            raise OSError(
+                errno.ENOSPC,
+                f"Not archiving {size} bytes: {free} bytes free in {archive_dir}, "
+                f"keeping at least {_ARCHIVE_MIN_FREE_BYTES} in reserve",
+            )
 
         safe_name = self._sanitize_archive_filename(filename)
         stored_name = f"{datetime.now(timezone.utc).strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex[:8]}_{safe_name}"
         archive_path = os.path.join(archive_dir, stored_name)
-        with open(archive_path, "wb") as fh:
-            fh.write(payload)
-        thumbnail_bytes = cli.util.extract_gcode_thumbnail(payload)
+        try:
+            with open(archive_path, "wb") as fh:
+                fh.write(data)
+        except OSError:
+            with contextlib.suppress(OSError):
+                os.unlink(archive_path)  # never leave a truncated archive behind
+            raise
+        thumbnail_bytes = cli.util.extract_gcode_thumbnail(data)
         if thumbnail_bytes:
             thumbnail_path = self._thumbnail_abspath(self._thumbnail_relpath(stored_name))
             if thumbnail_path:
@@ -267,7 +284,7 @@ class PrintHistory:
                     fh.write(thumbnail_bytes)
         return {
             "archive_relpath": stored_name,
-            "archive_size": len(payload),
+            "archive_size": size,
         }
 
     def _archive_abspath(self, archive_relpath):

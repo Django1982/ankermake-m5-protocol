@@ -337,7 +337,7 @@ def pppp_send_file(api, fui, data, rate_limit_mbps=None, progress_cb=None, show_
 
     log.info("Sending file contents..")
     blocksize = 1024 * 32
-    chunks = cli.util.split_chunks(data, blocksize)
+    chunks = cli.util.iter_chunks(data, blocksize)  # lazy: one 32 KiB copy at a time
     pos = 0
     total = len(data)
 

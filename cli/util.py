@@ -117,13 +117,21 @@ def pretty_size(size):
     return f"{size:3.2f}{unit}"
 
 
+def iter_chunks(data, chunksize):
+    """Yield consecutive ``chunksize`` pieces of ``data`` as ``bytes``.
+
+    Linear: each byte is copied once, one chunk at a time, through a ``memoryview``.  The
+    previous ``split_chunks`` re-sliced the whole remaining buffer on every iteration, which
+    copied ~40 GiB for a 50 MiB upload and kept a second full copy as a list.
+    """
+    view = memoryview(data)
+    for start in range(0, len(view), chunksize):
+        yield bytes(view[start:start + chunksize])
+
+
 def split_chunks(data, chunksize):
-    data = data[:]
-    res = []
-    while data:
-        res.append(data[:chunksize])
-        data = data[chunksize:]
-    return res
+    """Return ``data`` split into ``chunksize`` pieces (a list; prefer ``iter_chunks``)."""
+    return list(iter_chunks(data, chunksize))
 
 
 def parse_http_bool(str):
@@ -214,45 +222,152 @@ def _parse_time_seconds(time_str):
     return total or None
 
 
+_GCODE_BLOCK = 256 * 1024  # scan G-code in ~256 KiB blocks that end on a line boundary
+
+
+def _iter_line_blocks(data, block_size=_GCODE_BLOCK):
+    """Yield ``(byte_offset, block)`` slices of ``data`` that each end just after a ``\\n``.
+
+    Because no block splits a line, splitting each block's text gives exactly the lines
+    splitting the whole text would, while only one block is ever decoded at a time.
+    """
+    size = len(data)
+    pos = 0
+    while pos < size:
+        end = data.find(b"\n", min(pos + block_size, size) - 1)
+        stop = size if end < 0 else end + 1
+        yield pos, bytes(data[pos:stop])
+        pos = stop
+
+
+def _iter_stream_blocks(stream, block_size=_GCODE_BLOCK):
+    """Like ``_iter_line_blocks`` for a binary stream: read a block, then finish its line."""
+    pos = 0
+    while True:
+        block = stream.read(block_size)
+        if not block:
+            return
+        if not block.endswith(b"\n"):
+            block += stream.readline()
+        yield pos, block
+        pos += len(block)
+
+
+def _iter_gcode_lines(data, errors="replace", blocks=None):
+    """Yield ``(locator, line)`` for each line of ``data`` without decoding it whole.
+
+    Produces exactly the lines ``data.decode("utf-8", errors).splitlines()`` would (blank
+    lines included, no line endings), one block at a time.  ``locator`` is
+    ``(block_offset, block_text, char_index)``; ``_line_offset()`` turns it into the line's
+    byte offset, exact for ``errors="surrogateescape"``.  ``blocks`` overrides the block
+    source (used for streams).
+    """
+    for block_offset, block in (blocks if blocks is not None else _iter_line_blocks(data)):
+        text = block.decode("utf-8", errors)
+        char = 0
+        for piece in text.splitlines(keepends=True):
+            yield (block_offset, text, char), piece.splitlines()[0]
+            char += len(piece)
+
+
+def _line_offset(locator, errors="surrogateescape"):
+    block_offset, text, char = locator
+    return block_offset + len(text[:char].encode("utf-8", errors))
+
+
+def _find_time_patch(lines):
+    """Return ``(byte_offset, marker)`` for the ``;TIME:`` insertion, or ``None``.
+
+    ``lines`` yields ``(locator, line)`` from ``_iter_gcode_lines(..., "surrogateescape")``.
+    Mirrors the original rules: stop as soon as an
+    existing ``;TIME:`` line is seen (nothing to do), remember the first ``G28`` line and the
+    first slicer time estimate, and stop once both are known.
+    """
+    g28_offset = None
+    seconds = None
+    for locator, line in lines:
+        stripped = line.strip().upper()
+        if stripped.startswith(";TIME:"):
+            return None
+        if g28_offset is None and stripped.startswith("G28"):
+            g28_offset = _line_offset(locator)
+        if seconds is None:
+            m = _TIME_PATTERN.search(line)
+            if m:
+                seconds = _parse_time_seconds(m.group(1))
+        if g28_offset is not None and seconds is not None:
+            break
+    if g28_offset is None or seconds is None:
+        return None
+    return g28_offset, f";TIME:{seconds}\n".encode("utf-8")
+
+
 def patch_gcode_time(data: bytes) -> bytes:
     """Insert ;TIME:<seconds> before the first G28 if not already present.
 
     Parses the estimated print time from OrcaSlicer / PrusaSlicer comments
     ('; estimated printing time = 4h 44m 44s') and injects the AnkerMake
     compatible ;TIME: marker so the printer can display the remaining time.
-    Returns the (possibly patched) bytes unchanged if the marker already
-    exists or no parseable time comment is found.
+    Returns ``data`` itself if the marker already exists or no parseable time
+    comment is found.  Every other byte is preserved exactly (the file is no
+    longer decoded and re-encoded as a whole, which replaced invalid UTF-8).
     """
     try:
-        text = data.decode("utf-8", errors="replace")
+        patch = _find_time_patch(_iter_gcode_lines(data, errors="surrogateescape"))
     except Exception:
         return data
-
-    lines = text.splitlines(keepends=True)
-    g28_index = None
-    seconds = None
-
-    for i, line in enumerate(lines):
-        stripped = line.strip()
-        if stripped.upper().startswith(";TIME:"):
-            return data  # Already present — nothing to do
-
-        if g28_index is None and stripped.upper().startswith("G28"):
-            g28_index = i
-
-        m = _TIME_PATTERN.search(line)
-        if m and seconds is None:
-            seconds = _parse_time_seconds(m.group(1))
-
-        if g28_index is not None and seconds is not None:
-            break
-
-    if g28_index is None or seconds is None:
+    if patch is None:
         return data
+    offset, marker = patch
+    view = memoryview(data)
+    log.debug(f"patch_gcode_time: inserted {marker.decode().strip()} at byte {offset}")
+    return b"".join((view[:offset], marker, view[offset:]))
 
-    lines.insert(g28_index, f";TIME:{seconds}\n")
-    log.debug(f"patch_gcode_time: inserted ;TIME:{seconds} before line {g28_index + 1}")
-    return "".join(lines).encode("utf-8")
+
+def read_upload(stream, block_size=1 << 20):
+    """Read a G-code upload from a seekable binary stream, applying ``patch_gcode_time``.
+
+    Two passes over the stream (Werkzeug spools large uploads to a temporary file): the first
+    finds the ``;TIME:`` insertion point line by line, the second reads the file straight into
+    one buffer of the final size with the marker spliced in.  Peak memory is the result plus
+    one block, instead of the raw file plus the patched copy.
+    """
+    stream.seek(0)
+
+    try:
+        patch = _find_time_patch(
+            _iter_gcode_lines(None, errors="surrogateescape", blocks=_iter_stream_blocks(stream))
+        )
+    except Exception:
+        patch = None
+    size = stream.seek(0, 2)
+    stream.seek(0)
+    if patch is None:
+        offset, marker = size, b""
+    else:
+        offset, marker = patch
+    out = bytearray(size + len(marker))
+    view = memoryview(out)
+    pos = 0
+    # Python 3.10's SpooledTemporaryFile is not an io object and has no readinto(); its read()
+    # delegates to the wrapped file, so read into the result through that file instead.
+    readinto = getattr(stream, "readinto", None) or getattr(getattr(stream, "_file", None), "readinto", None)
+    for limit, shift in ((offset, 0), (size, len(marker))):
+        while pos < limit:
+            want = min(block_size, limit - pos)
+            target = view[pos + shift:pos + shift + want]
+            if readinto is not None:
+                got = readinto(target)  # straight into the result: no intermediate block
+            else:
+                block = stream.read(want)
+                got = len(block)
+                target[:got] = block
+            if not got:
+                raise EOFError("upload stream ended early")
+            pos += got
+        if shift == 0 and marker:
+            view[offset:offset + len(marker)] = marker
+    return out
 
 
 _THUMBNAIL_BEGIN_PATTERN = re.compile(
@@ -264,47 +379,46 @@ _THUMBNAIL_END_PATTERN = re.compile(r"^;\s*(?:thumbnail|png)\s+end\b", re.IGNORE
 
 def extract_gcode_thumbnail(data: bytes) -> bytes | None:
     """Extract the largest embedded thumbnail image from slicer GCode."""
-    try:
-        text = data.decode("utf-8", errors="replace")
-    except Exception:
-        return None
-
     best_image = None
     best_area = -1
     current_area = None
     current_lines = []
 
-    for raw_line in text.splitlines():
-        line = raw_line.strip()
-        begin_match = _THUMBNAIL_BEGIN_PATTERN.match(line)
-        if begin_match:
-            current_area = int(begin_match.group(1)) * int(begin_match.group(2))
-            current_lines = []
-            continue
-
-        if current_area is not None and _THUMBNAIL_END_PATTERN.match(line):
-            encoded = "".join(current_lines).strip()
-            current_area_value = current_area
-            current_area = None
-            current_lines = []
-            if not encoded:
+    try:
+        lines = _iter_gcode_lines(data)
+        for _, raw_line in lines:
+            line = raw_line.strip()
+            begin_match = _THUMBNAIL_BEGIN_PATTERN.match(line)
+            if begin_match:
+                current_area = int(begin_match.group(1)) * int(begin_match.group(2))
+                current_lines = []
                 continue
-            try:
-                image_bytes = base64.b64decode(encoded, validate=False)
-            except (ValueError, TypeError):
+
+            if current_area is not None and _THUMBNAIL_END_PATTERN.match(line):
+                encoded = "".join(current_lines).strip()
+                current_area_value = current_area
+                current_area = None
+                current_lines = []
+                if not encoded:
+                    continue
+                try:
+                    image_bytes = base64.b64decode(encoded, validate=False)
+                except (ValueError, TypeError):
+                    continue
+                if image_bytes and current_area_value > best_area:
+                    best_image = image_bytes
+                    best_area = current_area_value
                 continue
-            if image_bytes and current_area_value > best_area:
-                best_image = image_bytes
-                best_area = current_area_value
-            continue
 
-        if current_area is None:
-            continue
+            if current_area is None:
+                continue
 
-        if line.startswith(";"):
-            line = line[1:].strip()
-        if line:
-            current_lines.append(line)
+            if line.startswith(";"):
+                line = line[1:].strip()
+            if line:
+                current_lines.append(line)
+    except Exception:
+        return None
 
     return best_image
 
@@ -324,23 +438,23 @@ def extract_layer_count(data: bytes) -> int | None:
     Returns None if neither method yields a result.
     """
     try:
-        text = data.decode("utf-8", errors="replace")
+        for _, line in _iter_gcode_lines(data):
+            line = line.strip()
+            if not line:
+                continue  # Blank lines (e.g. around thumbnail blocks) don't end the header
+            if not line.startswith(";"):
+                break  # Header ends at first non-comment content line
+            for pattern in _LAYER_COUNT_PATTERNS:
+                m = pattern.match(line)
+                if m:
+                    return int(m.group(1))
+
+        # Fallback: count ;LAYER_CHANGE markers (PrusaSlicer).  Counting the ASCII marker in
+        # the raw bytes matches counting it in the decoded text: UTF-8 never encodes ASCII
+        # characters inside multi-byte sequences, and replacement only affects invalid bytes.
+        count = data.count(b";LAYER_CHANGE")
     except Exception:
         return None
-
-    for line in text.splitlines():
-        line = line.strip()
-        if not line:
-            continue  # Blank lines (e.g. around thumbnail blocks) don't end the header
-        if not line.startswith(";"):
-            break  # Header ends at first non-comment content line
-        for pattern in _LAYER_COUNT_PATTERNS:
-            m = pattern.match(line)
-            if m:
-                return int(m.group(1))
-
-    # Fallback: count ;LAYER_CHANGE markers (PrusaSlicer)
-    count = text.count(";LAYER_CHANGE")
     return count if count > 0 else None
 
 
@@ -352,20 +466,18 @@ _FILAMENT_METADATA_PATTERNS = {
 
 def extract_filament_info(data: bytes) -> dict:
     """Extract slicer filament type and vendor comments from GCode."""
+    result = {}
     try:
-        text = data.decode("utf-8", errors="replace")
+        for _, line in _iter_gcode_lines(data):
+            for key, pattern in _FILAMENT_METADATA_PATTERNS.items():
+                match = pattern.match(line.strip())
+                if not match:
+                    continue
+                value = match.group(1).strip().strip('"').strip()
+                if value:
+                    result[key] = value
+            if len(result) == len(_FILAMENT_METADATA_PATTERNS):
+                break
     except Exception:
         return {}
-
-    result = {}
-    for line in text.splitlines():
-        for key, pattern in _FILAMENT_METADATA_PATTERNS.items():
-            match = pattern.match(line.strip())
-            if not match:
-                continue
-            value = match.group(1).strip().strip('"').strip()
-            if value:
-                result[key] = value
-        if len(result) == len(_FILAMENT_METADATA_PATTERNS):
-            break
     return result
