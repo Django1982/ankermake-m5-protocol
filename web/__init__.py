@@ -27,6 +27,8 @@ Services:
     - util: Houses utility services for use in the web module
     - config: Handles configuration manipulation for ankerctl
 """
+import hashlib
+import hmac
 import json
 import logging
 import math
@@ -636,9 +638,35 @@ def _mark_session_authenticated():
     Without ``session.permanent`` Flask issues a browser-session cookie, so the
     API-key login is lost whenever the browser closes and every write then fails
     with 401. The lifetime is PERMANENT_SESSION_LIFETIME, set above.
+
+    The session also records a fingerprint of the API key in force, so changing
+    the key logs out every browser that authenticated with the old one.
     """
     session.permanent = True
     session["authenticated"] = True
+    session["api_key_fp"] = _api_key_fingerprint(app.config.get("api_key"))
+
+
+def _api_key_fingerprint(api_key):
+    """HMAC-SHA256 of the API key under the Flask secret, truncated to 128 bits.
+
+    Flask session cookies are signed, not encrypted, so they must never carry
+    the key itself; a keyed hash also cannot be checked offline against guesses.
+    """
+    secret = app.secret_key
+    if isinstance(secret, str):
+        secret = secret.encode("utf-8")
+    return hmac.new(secret, (api_key or "").encode("utf-8"), hashlib.sha256).hexdigest()[:32]
+
+
+def _session_is_authenticated():
+    """True only for a session authenticated under the currently configured API key."""
+    if not session.get("authenticated"):
+        return False
+    stored = session.get("api_key_fp")
+    if not isinstance(stored, str) or not stored:
+        return False
+    return hmac.compare_digest(stored, _api_key_fingerprint(app.config.get("api_key")))
 
 app.record_printer_alert = _record_printer_alert
 
@@ -2415,7 +2443,7 @@ def _validate_ws_auth(sock):
     api_key = app.config.get("api_key")
     if not api_key:
         return True
-    if session.get("authenticated"):
+    if _session_is_authenticated():
         return True
     header_key = request.headers.get("X-Api-Key")
     if header_key and secrets.compare_digest(header_key, api_key):
@@ -2862,7 +2890,7 @@ def video_download():
         _hdr = request.headers.get("X-Api-Key", "")
         _qry = request.args.get("apikey", "")
         authed = (
-            session.get("authenticated")
+            _session_is_authenticated()
             or (_hdr and secrets.compare_digest(_hdr, api_key))
             or (_qry and secrets.compare_digest(_qry, api_key))
         )
@@ -6257,8 +6285,8 @@ def _check_api_key():
 
     # --- From here on, auth is required ---
 
-    # Check session cookie (browser)
-    if session.get("authenticated"):
+    # Check session cookie (browser), bound to the current API key
+    if _session_is_authenticated():
         return None
 
     # Unauthorized

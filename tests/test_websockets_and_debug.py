@@ -815,6 +815,7 @@ def test_ws_ctrl_allows_with_session():
         with web_module.app.test_request_context():
             from flask import session as flask_session
             flask_session["authenticated"] = True
+            flask_session["api_key_fp"] = web_module._api_key_fingerprint(API_KEY)
             _ws_handler(web_module, "ctrl")(sock)
     finally:
         _restore_app_state(web_module, old_values, old_svc)

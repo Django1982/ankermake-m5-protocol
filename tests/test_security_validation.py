@@ -11,6 +11,7 @@ from unittest.mock import Mock, patch
 import pytest
 
 from cli.model import Account, Config, Printer
+import web as web_module
 from web import app
 from web.service.filament import FilamentStore
 
@@ -367,11 +368,54 @@ class TestAuthenticationBypass:
         try:
             with client.session_transaction() as session:
                 session["authenticated"] = True
+                session["api_key_fp"] = web_module._api_key_fingerprint(API_KEY)
             response = client.get("/api/filaments")
         finally:
             _restore_security_state(old_values, old_svc, old_filaments)
 
         assert response.status_code == 200
+
+    def test_rotating_api_key_invalidates_existing_sessions(self, tmp_path):
+        """A browser logged in with the old key loses access once the key changes."""
+        client = app.test_client()
+        old_values, old_svc, old_filaments = _install_security_state(tmp_path)
+        try:
+            client.get(f"/api/filaments?apikey={API_KEY}")
+            assert client.get("/api/filaments").status_code == 200
+
+            app.config["api_key"] = "rotated-key-0123456789abcdef"
+            after_rotation = client.get("/api/filaments")
+        finally:
+            _restore_security_state(old_values, old_svc, old_filaments)
+
+        assert after_rotation.status_code == 401
+
+    def test_session_without_key_fingerprint_is_rejected(self, tmp_path):
+        """A legacy cookie holding only authenticated=True no longer grants access."""
+        client = app.test_client()
+        old_values, old_svc, old_filaments = _install_security_state(tmp_path)
+        try:
+            with client.session_transaction() as session:
+                session["authenticated"] = True
+            response = client.get("/api/filaments")
+        finally:
+            _restore_security_state(old_values, old_svc, old_filaments)
+
+        assert response.status_code == 401
+
+    def test_session_stores_no_plain_api_key(self, tmp_path):
+        """The (readable, signed-only) cookie carries a fingerprint, never the key itself."""
+        client = app.test_client()
+        old_values, old_svc, old_filaments = _install_security_state(tmp_path)
+        try:
+            client.get(f"/api/filaments?apikey={API_KEY}")
+            with client.session_transaction() as session:
+                stored = dict(session)
+        finally:
+            _restore_security_state(old_values, old_svc, old_filaments)
+
+        assert stored.get("api_key_fp")
+        assert API_KEY not in str(stored)
 
 
 class TestCSRFProtection:
