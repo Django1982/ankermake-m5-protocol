@@ -1,4 +1,5 @@
 import json
+import logging as log
 import os
 from datetime import datetime
 from dataclasses import MISSING, dataclass, field
@@ -121,6 +122,107 @@ def merge_dict_defaults(data, defaults):
         if key not in merged:
             merged[key] = value
 
+    return merged
+
+
+# Opt-in switch: when truthy, an explicitly set environment variable wins over
+# the value stored in the config file for the settings listed below. Off by
+# default; the default flips in v2.0.0.
+ENV_OVERRIDES_CONFIG_ENVVAR = "ANKERCTL_ENV_OVERRIDES_CONFIG"
+
+# Config section -> key -> (kind, env var names in lookup order). These are the
+# settings whose default_*_config() factory reads the environment. HA_BASE_URL
+# and HA_TOKEN are not listed: the Home Assistant service already prefers them
+# over the config file.
+CONFIG_ENV_VARS = {
+    "timelapse": {
+        "enabled": ("bool", ("TIMELAPSE_ENABLED",)),
+        "interval": ("int", ("TIMELAPSE_INTERVAL_SEC",)),
+        "max_videos": ("int", ("TIMELAPSE_MAX_VIDEOS",)),
+        "save_persistent": ("bool", ("TIMELAPSE_SAVE_PERSISTENT",)),
+        "output_dir": ("str", ("TIMELAPSE_CAPTURES_DIR",)),
+        "light": ("str", ("TIMELAPSE_LIGHT",)),
+        "camera_source": ("str", ("TIMELAPSE_CAMERA_SOURCE",)),
+    },
+    "home_assistant": {
+        "enabled": ("bool", ("HA_MQTT_ENABLED",)),
+        "mqtt_host": ("str", ("HA_MQTT_HOST",)),
+        "mqtt_port": ("int", ("HA_MQTT_PORT",)),
+        "mqtt_username": ("str", ("HA_MQTT_USER",)),
+        "mqtt_password": ("str", ("HA_MQTT_PASSWORD",)),
+        "discovery_prefix": ("str", ("HA_MQTT_DISCOVERY_PREFIX",)),
+    },
+    "filament_service": {
+        "allow_legacy_swap": ("bool", ("FILAMENT_ALLOW_LEGACY_SWAP",)),
+        "manual_swap_preheat_temp_c": ("int", ("FILAMENT_MANUAL_SWAP_PREHEAT_TEMP_C",)),
+        "quick_move_length_mm": ("float", ("FILAMENT_QUICK_MOVE_LENGTH_MM",)),
+        "swap_prime_length_mm": ("float", ("FILAMENT_SWAP_PRIME_LENGTH_MM",)),
+        "swap_unload_length_mm": ("float", ("FILAMENT_SWAP_UNLOAD_LENGTH_MM",)),
+        "swap_load_length_mm": ("float", ("FILAMENT_SWAP_LOAD_LENGTH_MM",)),
+        "swap_home_pause_s": ("float", ("FILAMENT_SWAP_HOME_PAUSE_S", "FILAMENT_SWAP_HOME_SETTLE_S")),
+    },
+}
+
+# Env var names whose shadowing by the config file was already reported.
+_env_shadow_warned = set()
+
+
+def env_overrides_config():
+    return os.getenv(ENV_OVERRIDES_CONFIG_ENVVAR, "").strip().lower() in ("true", "1", "yes")
+
+
+def _config_env_value(kind, names):
+    """Return (name, parsed value) of the first usable env var, or (None, None).
+
+    Empty and malformed values count as unset, so they can never replace a
+    stored setting.
+    """
+    for name in names:
+        raw = os.environ.get(name)
+        if raw is None or not raw.strip():
+            continue
+        if kind == "bool":
+            return name, raw.strip().lower() in ("true", "1", "yes")
+        if kind == "int":
+            value = env_int(name, None)
+        elif kind == "float":
+            value = env_float(name, None)
+        else:
+            value = raw
+        if value is not None:
+            return name, value
+    return None, None
+
+
+def apply_config_env_precedence(section, stored, merged):
+    """Resolve config-file vs environment precedence for one config section.
+
+    ``stored`` is the section as read from the config file and ``merged`` the
+    result of merging it with the env-derived defaults. By default the stored
+    value is kept and the shadowed variable is reported once; with
+    ANKERCTL_ENV_OVERRIDES_CONFIG=1 the environment value replaces it.
+    """
+    if not isinstance(stored, dict) or not isinstance(merged, dict):
+        return merged
+
+    override = None
+    for key, (kind, names) in CONFIG_ENV_VARS.get(section, {}).items():
+        if key not in stored:
+            continue
+        name, env_value = _config_env_value(kind, names)
+        if name is None or stored[key] == env_value:
+            continue
+        if override is None:
+            override = env_overrides_config()
+        if override:
+            merged[key] = env_value
+        elif name not in _env_shadow_warned:
+            _env_shadow_warned.add(name)
+            log.warning(
+                "Environment variable %s is ignored: %s.%s in the config file takes precedence. "
+                "Set %s=1 to let the environment win (this becomes the default in v2.0.0).",
+                name, section, key, ENV_OVERRIDES_CONFIG_ENVVAR,
+            )
     return merged
 
 
@@ -248,6 +350,7 @@ class Config(Serialize):
             except (ValueError, TypeError):
                 data = {**data, "active_printer_index": 0}
 
+        stored = data
         data = {
             **data,
             "notifications": merge_dict_defaults(
@@ -271,6 +374,8 @@ class Config(Serialize):
                 default_camera_config(),
             ),
         }
+        for section in CONFIG_ENV_VARS:
+            data[section] = apply_config_env_precedence(section, stored.get(section), data[section])
         return super().from_dict(data)
 
     def __bool__(self):
