@@ -1965,6 +1965,9 @@ $(function () {
             } else if (data.status === "disconnected") {
                 setConnectionBadge(this.badge, "warning");
                 setConnectionBadge("#badge-ctrl", "warning");
+            } else if (data.status === "connecting") {
+                setConnectionBadge(this.badge, "warning");
+                setConnectionBadge("#badge-ctrl", "warning");
             } else if (data.status === "dormant") {
                 setConnectionBadge(this.badge, "secondary");
                 setConnectionBadge("#badge-ctrl", "warning");

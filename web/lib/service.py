@@ -14,6 +14,8 @@ _START_FAILURE_REPEAT_NOTICE_SECONDS = 10.0
 _START_FAILURE_REPEAT_NOTICE_COUNT = 5
 _REPLACE_SERVICE_STOP_TIMEOUT_SECONDS = 5.0
 _REPLACE_SERVICE_JOIN_TIMEOUT_SECONDS = 1.0
+# How often a quiet stream() checks whether its consumer is still there.
+_STREAM_POLL_SEC = 1.0
 
 
 class Holdoff:
@@ -646,7 +648,14 @@ class ServiceManager:
             # If another producer won the race, drop the stale realtime item.
             pass
 
-    def stream(self, name: str, maxsize=0):
+    def stream(self, name: str, maxsize=0, keep_streaming=None):
+        """Yield service notifications while the service runs.
+
+        keep_streaming, if given, is polled while no data arrives; returning
+        False ends the stream. Without it a consumer that went away during a
+        quiet period (e.g. a closed WebSocket) is only noticed on the next
+        send, keeping the borrow and the handler thread alive meanwhile.
+        """
         try:
             with self.borrow(name) as svc:
                 q = Queue(maxsize=max(0, int(maxsize or 0)))
@@ -654,8 +663,10 @@ class ServiceManager:
                 with svc.tap(lambda data: self._enqueue_stream_item(q, data)):
                     while svc.state == RunState.Running:
                         try:
-                            data = q.get(timeout=1.0)
+                            data = q.get(timeout=_STREAM_POLL_SEC)
                         except queue.Empty:
+                            if keep_streaming is not None and not keep_streaming():
+                                return
                             continue
                         yield data
         except (EOFError, OSError, ServiceStoppedError):
