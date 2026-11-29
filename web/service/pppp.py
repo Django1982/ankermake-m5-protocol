@@ -425,16 +425,13 @@ class PPPPService(Service):
         if not buf:
             return False
 
-        data = bytes(buf)
-        pos = data.find(b"XZYH", 1)
-        if pos < 0:
-            if len(buf) > 3:
-                discarded = len(buf) - 3
-                del buf[:-3]
+        before = len(buf)
+        if not rx.resync(b"XZYH"):
+            discarded = before - len(buf)
+            if discarded > 0:
                 log.debug(f"PPPPService: discarded {discarded} unsynced channel {chan} byte(s) while looking for XZYH")
             return False
 
-        del buf[:pos]
         log.debug(f"PPPPService: resynced channel {chan} stream at next XZYH boundary")
         return True
 

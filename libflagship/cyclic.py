@@ -19,8 +19,8 @@ class CyclicU16(int):
     which will invert the result of `x < y`, even though the counters have
     increased at the same rate.
 
-    To handle this situation, we define a range (CyclicU16.wrap) in which the
-    numbers are assumed to have recently wrapped around, such that:
+    Comparison therefore uses serial-number arithmetic (RFC 1982): `x < y`
+    when y is ahead of x by less than half the number space (0x8000), so
 
        x, y = 0xFFFE, 0x0001
 
@@ -31,17 +31,18 @@ class CyclicU16(int):
        x, y = CyclicU16(0xFFFE), CyclicU16(0x0001)
 
        (x < y) == True
+
+    The ordering is relative, so it holds wherever the wrap happens and for
+    any distance below 0x8000 (an earlier fixed 0x100 window misordered
+    counters more than 256 apart across the wrap). Counters compared here
+    are never that far apart: the PPPP channels keep at most a few dozen
+    packets in flight.
     """
+
+    _HALF = 0x8000
 
     def __new__(cls, k):
         return int.__new__(cls, cls.trunc(k))
-
-    def __init__(self, k, wrap=0x100):
-        self._wrap = wrap
-
-    @property
-    def wrap(self):
-        return self._wrap
 
     @staticmethod
     def trunc(n):
@@ -63,18 +64,14 @@ class CyclicU16(int):
         return not self.__eq__(k)
 
     def __lt__(self, other):
-        # if sign bit differs, take wrap into account
-        if (self ^ other) & 0x8000:
-            return self.trunc(self - self.wrap) < self.trunc(other - self.wrap)
-        else:
-            return int(self) < other
+        # other is ahead of self by less than half the space
+        diff = self.trunc(int(other) - int(self))
+        return 0 < diff < self._HALF
 
     def __gt__(self, other):
-        # if sign bit differs, take wrap into account
-        if (self ^ other) & 0x8000:
-            return self.trunc(self - self.wrap) > self.trunc(other - self.wrap)
-        else:
-            return int(self) > other
+        # self is ahead of other by less than half the space
+        diff = self.trunc(int(self) - int(other))
+        return 0 < diff < self._HALF
 
     def __le__(self, other):
         return not self.__gt__(other)
@@ -104,7 +101,8 @@ class TestCyclic(unittest.TestCase):
         self.assertFalse(C(0x120) < C(0x101))
         self.assertTrue(C(0xFFFE) < C(0xFFFF))
         self.assertTrue(C(0xFFFE) < C(0x10))
-        self.assertFalse(C(0xFFFE) < C(0x110))
+        self.assertTrue(C(0xFFFE) < C(0x110))
+        self.assertTrue(C(0x7FFF) < C(0x8000))
 
     def test_gt(self):
         C = CyclicU16
@@ -119,7 +117,8 @@ class TestCyclic(unittest.TestCase):
         self.assertFalse(C(0x101) > C(0x120))
         self.assertTrue(C(0xFFFF) > C(0xFFFE))
         self.assertTrue(C(0x10) > C(0xFFFE))
-        self.assertFalse(C(0x110) > C(0xFFFE))
+        self.assertTrue(C(0x110) > C(0xFFFE))
+        self.assertTrue(C(0x8000) > C(0x7FFF))
 
     def test_overflow(self):
         C = CyclicU16
