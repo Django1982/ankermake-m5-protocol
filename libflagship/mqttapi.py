@@ -3,8 +3,8 @@ import paho.mqtt
 import logging as log
 import ssl
 import json
+import time
 import uuid
-from datetime import datetime, timedelta
 
 from libflagship import ROOT_DIR
 from libflagship.mqtt import MqttMsg, MqttPktType
@@ -114,11 +114,10 @@ class AnkerMQTTBaseClient:
     def connect(self, server, port=8789, timeout=60):
         self._mqtt.connect(server, port, timeout)
 
-        start = datetime.now()
-        end = start + timedelta(seconds=timeout)
+        end = time.monotonic() + timeout
 
-        while datetime.now() < end:
-            timeout = (end - datetime.now()).total_seconds()
+        while time.monotonic() < end:
+            timeout = end - time.monotonic()
             self._loop(timeout=timeout)
             if self._connected:
                 return
@@ -198,11 +197,10 @@ class AnkerMQTTBaseClient:
 
     def await_response(self, msgtype, timeout=10):
         msgtype = int(msgtype)
-        start = datetime.now()
-        end = start + timedelta(seconds=timeout)
+        end = time.monotonic() + timeout
 
-        while datetime.now() < end:
-            timeout = (end - datetime.now()).total_seconds()
+        while time.monotonic() < end:
+            timeout = end - time.monotonic()
             self._loop(timeout=timeout)
             for _, body in self.clear_queue():
                 for obj in body:
@@ -224,9 +222,9 @@ class AnkerMQTTBaseClient:
         results = []
 
         # Phase 1: wait for first response
-        end = datetime.now() + timedelta(seconds=timeout)
-        while datetime.now() < end:
-            self._loop(timeout=min(0.1, (end - datetime.now()).total_seconds()))
+        end = time.monotonic() + timeout
+        while time.monotonic() < end:
+            self._loop(timeout=min(0.1, end - time.monotonic()))
             for _, body in self.clear_queue():
                 for obj in body:
                     if _is_type(obj, msgtype):
@@ -238,9 +236,9 @@ class AnkerMQTTBaseClient:
             return results
 
         # Phase 2: keep collecting for collect_window seconds
-        window_end = datetime.now() + timedelta(seconds=collect_window)
-        while datetime.now() < window_end:
-            self._loop(timeout=min(0.1, (window_end - datetime.now()).total_seconds()))
+        window_end = time.monotonic() + collect_window
+        while time.monotonic() < window_end:
+            self._loop(timeout=min(0.1, window_end - time.monotonic()))
             for _, body in self.clear_queue():
                 for obj in body:
                     if _is_type(obj, msgtype):

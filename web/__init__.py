@@ -301,7 +301,7 @@ app.printer_switch_lock = threading.Lock()
 def _default_pppp_probe_state():
     return {
         "result": None,          # None=never probed, True=reachable, False=unreachable
-        "last_time": 0.0,        # time.time() of last completed probe
+        "last_time": 0.0,        # time.monotonic() of last completed probe
         "fail_count": 0,         # consecutive failures since last success
         "thread": None,          # current probe Thread or None
         "client_count": 0,       # active WS clients watching pppp-state
@@ -2517,7 +2517,7 @@ def _maybe_start_pppp_probe(reason="scheduled", printer_index=None):
             result = pppp_svc.probe_pppp(config, idx)
             with app.pppp_probe_lock:
                 probe["result"] = result
-                probe["last_time"] = time.time()
+                probe["last_time"] = time.monotonic()
                 if result:
                     probe["fail_count"] = 0
                 else:
@@ -2609,6 +2609,7 @@ def pppp_state(sock):
         # state would otherwise keep this loop (and its probes) running.
         while getattr(sock, "connected", True):
             now = time.time()
+            mono_now = time.monotonic()  # probe intervals survive NTP steps
 
             # Passive read — no ref-count increment, never starts the service.
             probe = _get_pppp_probe_state(printer_index)
@@ -2651,7 +2652,7 @@ def pppp_state(sock):
                 probe_success_fresh = (
                     probe_result is True
                     and last_probe_time > 0
-                    and (now - last_probe_time) <= PROBE_SUCCESS_FRESH_SEC
+                    and (mono_now - last_probe_time) <= PROBE_SUCCESS_FRESH_SEC
                 )
                 stale_probe_success = probe_result is True and not probe_success_fresh
 
@@ -2664,7 +2665,7 @@ def pppp_state(sock):
                         or probe_result is False
                         or pppp_went_dormant
                     )
-                    and (now - last_probe_time) > next_interval
+                    and (mono_now - last_probe_time) > next_interval
                 )
                 if should_probe:
                     reason = ("PPPP service stopped" if pppp_went_dormant

@@ -1,6 +1,5 @@
 import threading
 
-from datetime import datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
@@ -16,23 +15,23 @@ def _duid():
 
 
 class _FakeClock:
-    """Virtual clock so pppp_open retry tests don't take wall-clock time."""
+    """Virtual monotonic clock so pppp_open retry tests don't take real time."""
 
     def __init__(self):
-        self._now = datetime(2026, 1, 1)
+        self._now = 1000.0
 
-    def now(self):
+    def monotonic(self):
         return self._now
 
     def sleep(self, seconds):
-        self._now += timedelta(seconds=seconds)
+        self._now += seconds
 
 
 def _patch_pppp_open_env(monkeypatch, make_api):
     clock = _FakeClock()
     attempts = []
 
-    monkeypatch.setattr("cli.pppp.datetime", SimpleNamespace(now=clock.now))
+    monkeypatch.setattr("cli.pppp.time.monotonic", clock.monotonic)
     monkeypatch.setattr("cli.pppp.time.sleep", clock.sleep)
     monkeypatch.setattr(
         "cli.pppp.pppp_resolve_printer_ip",

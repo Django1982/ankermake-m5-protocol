@@ -1198,3 +1198,45 @@ def test_manual_snapshots_never_evict_archived_timelapse_collections(tmp_path):
     assert set(archived_ids) <= remaining
     remaining_manual = [cid for cid in manual_ids if cid in remaining]
     assert len(remaining_manual) == 2
+
+
+def test_snapshot_timestamps_carry_a_utc_offset(tmp_path):
+    """Browsers parse offset-less ISO strings as their own local time (BUG-20)."""
+    from datetime import datetime as _dt
+
+    cfg = FakeConfigManager(tmp_path)
+    svc = TimelapseService(cfg, captures_dir=tmp_path)
+    source = tmp_path / "manual-source.jpg"
+    source.write_bytes(b"manual-jpg")
+    svc.save_manual_snapshot(str(source))
+
+    collection = svc.list_snapshots()[0]
+    for stamp in (collection["created_at"], collection["frames"][0]["created_at"]):
+        assert _dt.fromisoformat(stamp).tzinfo is not None, stamp
+
+
+def test_archive_does_not_overwrite_a_collection_with_the_same_timestamp(tmp_path, monkeypatch):
+    """A repeated local time (DST fall-back) must not rmtree an earlier archive (BUG-20)."""
+    import web.service.timelapse as timelapse_mod
+    from datetime import datetime as _dt
+
+    class _FrozenDatetime(_dt):
+        @classmethod
+        def now(cls, tz=None):
+            return _dt(2026, 11, 1, 1, 30, 0, tzinfo=tz)
+
+    monkeypatch.setattr(timelapse_mod, "datetime", _FrozenDatetime)
+    cfg = FakeConfigManager(tmp_path)
+    svc = TimelapseService(cfg, captures_dir=tmp_path)
+    svc._save_persistent = True
+
+    archived = []
+    for i in range(2):
+        work = tmp_path / f"work{i}"
+        work.mkdir()
+        (work / "frame_00000.jpg").write_bytes(b"jpg")
+        assert svc._archive_snapshot_frames(str(work), "cube.gcode", 1) is True
+        archived.append(i)
+
+    collections = os.listdir(svc._snapshot_archive_base())
+    assert len(collections) == 2

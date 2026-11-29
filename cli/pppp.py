@@ -4,7 +4,6 @@ import time
 import uuid
 import logging as log
 
-from datetime import datetime, timedelta
 from tqdm import tqdm
 
 import cli.util
@@ -29,7 +28,7 @@ def _pppp_dumpfile(api, dumpfile):
 
 
 def pppp_open(config, printer_index, timeout=None, dumpfile=None):
-    deadline = datetime.now() + timedelta(seconds=timeout) if timeout else None
+    deadline = time.monotonic() + timeout if timeout else None
 
     with config.open() as cfg:
         if printer_index < 0 or printer_index >= len(cfg.printers):
@@ -65,11 +64,11 @@ def pppp_open(config, printer_index, timeout=None, dumpfile=None):
         attempt_deadline = None
         if deadline:
             attempt_deadline = min(
-                deadline, datetime.now() + timedelta(seconds=_PPPP_OPEN_ATTEMPT_WINDOW)
+                deadline, time.monotonic() + _PPPP_OPEN_ATTEMPT_WINDOW
             )
 
         while api.state != PPPPState.Connected and not api.stopped.is_set():
-            if attempt_deadline and datetime.now() > attempt_deadline:
+            if attempt_deadline and time.monotonic() > attempt_deadline:
                 break
             time.sleep(0.1)
 
@@ -87,7 +86,7 @@ def pppp_open(config, printer_index, timeout=None, dumpfile=None):
         except OSError as exc:
             log.debug(f"PPPP socket close failed: {exc}")
 
-        if not deadline or datetime.now() >= deadline:
+        if not deadline or time.monotonic() >= deadline:
             raise ConnectionRefusedError("Connection rejected by device")
 
         time.sleep(_PPPP_OPEN_RETRY_GAP)

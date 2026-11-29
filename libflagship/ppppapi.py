@@ -7,7 +7,6 @@ import logging as log
 import time
 
 from enum import Enum
-from datetime import datetime, timedelta
 from threading import Thread, Event, Lock, Condition
 from socket import AF_INET
 from dataclasses import dataclass
@@ -173,7 +172,7 @@ class Channel:
         self.tx_ack = CyclicU16(0)
         self.rx = Wire()
         self.tx = Wire()
-        self.timeout = timedelta(seconds=0.5)
+        self.timeout = 0.5  # retransmit interval, monotonic seconds
         self.acks = set()
         self.event = Event()
         self.max_in_flight = max_in_flight
@@ -275,7 +274,7 @@ class Channel:
                 txq.sort()
 
             res = []
-            now = datetime.now()
+            now = time.monotonic()
 
             retransmitted = False
             while txq and txq[0][0] < now:
@@ -310,7 +309,7 @@ class Channel:
         tx_ctr_start = self.tx_ctr
 
         # schedule all packets, starting from current time
-        deadline = datetime.now()
+        deadline = time.monotonic()
         with self._tx_lock:
             while pdata:
                 # schedule transmission in 1kb chunks
@@ -322,13 +321,13 @@ class Channel:
 
         deadline = None
         if block and timeout is not None:
-            deadline = datetime.now() + timedelta(seconds=timeout)
+            deadline = time.monotonic() + timeout
 
         while block:
             # if doing a blocking write, loop on self.event until we have
             # received acknowledgment of our data
             if deadline is not None:
-                remaining = (deadline - datetime.now()).total_seconds()
+                remaining = deadline - time.monotonic()
                 if remaining <= 0:
                     raise TimeoutError("Timed out waiting for PPPP DRW ACK")
                 self.event.wait(timeout=min(remaining, 0.5))

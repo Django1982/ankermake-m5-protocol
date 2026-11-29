@@ -24,6 +24,8 @@ class Holdoff:
     def __init__(self):
         self.deadline = None
 
+    # Monotonic seconds: an NTP step of the wall clock must not stretch or
+    # skip a retry holdoff.
     def reset(self, delay=None):
         self.deadline = time.monotonic()
         if delay:

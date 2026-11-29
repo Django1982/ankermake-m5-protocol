@@ -5,7 +5,6 @@ import threading
 import time
 
 from collections import OrderedDict
-from datetime import datetime, timedelta
 
 from ..lib.service import Service, ServiceRestartSignal, ServiceStoppedError
 from .. import app
@@ -170,7 +169,7 @@ class PPPPService(Service):
         connected_since = getattr(self, "_connected_since", None)
         stable = (
             connected_since is not None
-            and (datetime.now() - connected_since).total_seconds() >= _STABLE_CONNECTION_SEC
+            and time.monotonic() - connected_since >= _STABLE_CONNECTION_SEC
         )
         self._connected_since = None
         if stable:
@@ -292,7 +291,7 @@ class PPPPService(Service):
 
         config = app.config["config"]
 
-        deadline = datetime.now() + timedelta(seconds=_CONNECT_DEADLINE_SEC)
+        deadline = time.monotonic() + _CONNECT_DEADLINE_SEC
 
         with config.open() as cfg:
             if not cfg:
@@ -328,7 +327,7 @@ class PPPPService(Service):
                 pktwr = PacketWriter.open(dumpfile)
                 api.set_dumper(pktwr)
 
-            started_at = datetime.now()
+            started_at = time.monotonic()
             self._log_repeated(
                 logging.INFO,
                 ("connect_attempt", printer_index, ip_addr),
@@ -344,9 +343,9 @@ class PPPPService(Service):
             api.connect_lan_search()
 
             while api.state != PPPPState.Connected:
-                remaining = (deadline - datetime.now()).total_seconds()
+                remaining = deadline - time.monotonic()
                 if remaining <= 0:
-                    elapsed = (datetime.now() - started_at).total_seconds()
+                    elapsed = time.monotonic() - started_at
                     self._log_repeated(
                         logging.WARNING,
                         ("connect_timeout", printer_index, ip_addr),
@@ -365,7 +364,7 @@ class PPPPService(Service):
                     msg = api.recv(timeout=remaining)
                     api.process(msg)
                 except ConnectionResetError:
-                    elapsed = (datetime.now() - started_at).total_seconds()
+                    elapsed = time.monotonic() - started_at
                     self._log_repeated(
                         logging.WARNING,
                         ("connect_reset", printer_index, ip_addr),
@@ -385,7 +384,7 @@ class PPPPService(Service):
             _release_api_resources(api)
             raise
 
-        elapsed = (datetime.now() - started_at).total_seconds()
+        elapsed = time.monotonic() - started_at
         log.info(
             "%s: established pppp connection to %s in %.1fs",
             self.name,
@@ -395,7 +394,7 @@ class PPPPService(Service):
         self._api = api
         self.connection_generation = getattr(self, "connection_generation", 0) + 1
         self._connected_event.set()
-        self._connected_since = datetime.now()
+        self._connected_since = time.monotonic()
         self._set_ha_pppp_connected(True)
 
     def _drain_xzyh(self, chan):
