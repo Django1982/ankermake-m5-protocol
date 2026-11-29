@@ -54,6 +54,8 @@ class HomeAssistantService:
         # loop_stop() joins the paho thread, so _on_connect() must never wait
         # for _lock. Lock order: _lock -> _state_publish_lock.
         self._state_publish_lock = threading.Lock()
+        # Camera registration thread started by _on_connect(); stop() waits for it.
+        self._camera_register_thread = None
         self._availability_thread = None
         self._stop_event = threading.Event()
         self._availability_generation = 0
@@ -251,6 +253,12 @@ class HomeAssistantService:
             except Exception as err:
                 log.warning(f"HA MQTT: disconnect error: {err}")
 
+        # Registration runs off paho's thread; let an in-flight one finish (its HTTP calls are
+        # bounded) so the entry it creates is the one removed here, not left behind.
+        register = getattr(self, "_camera_register_thread", None)
+        if register is not None and register.is_alive() and register is not threading.current_thread():
+            register.join(timeout=35)
+        self._camera_register_thread = None
         self._unregister_ha_mjpeg_camera()
 
     # ------------------------------------------------------------------
@@ -267,6 +275,9 @@ class HomeAssistantService:
         # Bump the generation and give the new heartbeat its own stop event,
         # so a previous heartbeat exits on its own without being joined here.
         with self._lock:
+            if client is not self._client:
+                # A reconnect of a client stop() already handed over: stay down.
+                return
             self._connected = True
             old_stop_event = self._stop_event
             self._availability_generation += 1
@@ -300,9 +311,14 @@ class HomeAssistantService:
 
         # Register MJPEG camera via HA config_entries REST API (best-effort).
         # Up to three 10 s HTTP calls: never on paho's network thread.
-        threading.Thread(
+        register = threading.Thread(
             target=self._register_ha_mjpeg_camera, daemon=True, name="ha-camera-register"
-        ).start()
+        )
+        with self._lock:
+            if self._client is not client:
+                return  # stopped meanwhile: stop() would never unregister what this creates
+            self._camera_register_thread = register
+        register.start()
 
     def _on_disconnect(self, client, userdata, rc):
         self._connected = False

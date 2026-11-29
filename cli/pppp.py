@@ -27,6 +27,20 @@ def _pppp_dumpfile(api, dumpfile):
         api.set_dumper(pktwr)
 
 
+def _release_lan_api(api):
+    """Close what a LAN attempt opened: its UDP socket and, with --pppp-dump, the dump file."""
+    try:
+        api.sock.close()
+    except OSError as exc:
+        log.debug(f"PPPP socket close failed: {exc}")
+    dumper = getattr(api, "dumper", None)
+    if dumper is not None:
+        try:
+            dumper.close()
+        except OSError as exc:
+            log.debug(f"PPPP dump file close failed: {exc}")
+
+
 def pppp_open(config, printer_index, timeout=None, dumpfile=None):
     deadline = time.monotonic() + timeout if timeout else None
 
@@ -52,8 +66,8 @@ def pppp_open(config, printer_index, timeout=None, dumpfile=None):
         try:
             api.connect_lan_search()
         except BaseException:
-            # The thread is not running yet, so nothing else owns the socket.
-            api.sock.close()
+            # The thread is not running yet, so nothing else owns the socket or dump file.
+            _release_lan_api(api)
             raise
         api.start()
 
@@ -81,10 +95,7 @@ def pppp_open(config, printer_index, timeout=None, dumpfile=None):
         # slot after a previous connection closes, so retry within the
         # deadline instead of failing on the first rejection.
         api.stop()
-        try:
-            api.sock.close()
-        except OSError as exc:
-            log.debug(f"PPPP socket close failed: {exc}")
+        _release_lan_api(api)
 
         if not deadline or time.monotonic() >= deadline:
             raise ConnectionRefusedError("Connection rejected by device")

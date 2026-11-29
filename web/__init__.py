@@ -4835,7 +4835,7 @@ def app_api_snapshot():
     if not _truthy_query_flag(request.args.get("save")):
         return send_file(temp_path, mimetype="image/jpeg", as_attachment=False)
 
-    taken_at = datetime.now()
+    taken_at = datetime.now().astimezone()
     with borrow_mqtt(printer_index) as mqtt:
         timelapse = getattr(mqtt, "timelapse", None) if mqtt else None
         if timelapse:
