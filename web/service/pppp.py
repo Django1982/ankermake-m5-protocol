@@ -120,6 +120,25 @@ def probe_pppp(config, printer_index) -> bool:
         return False
 
 
+def _release_api_resources(api):
+    """Best-effort close of an api's UDP socket and packet dump file."""
+    try:
+        if getattr(api, "sock", None):
+            try:
+                api.sock.shutdown(2)
+            except Exception:
+                pass
+            api.sock.close()
+    except Exception:
+        pass
+    close_dumper = getattr(getattr(api, "dumper", None), "close", None)
+    if close_dumper is not None:
+        try:
+            close_dumper()
+        except Exception:
+            pass
+
+
 class PPPPService(Service):
 
     # PPPPService processes UDP packets for H.264 video ACKs. The default 10ms
@@ -206,15 +225,7 @@ class PPPPService(Service):
             api.state = PPPPState.Disconnected
         except Exception:
             pass
-        try:
-            if getattr(api, "sock", None):
-                try:
-                    api.sock.shutdown(2)
-                except Exception:
-                    pass
-                api.sock.close()
-        except Exception:
-            pass
+        _release_api_resources(api)
         try:
             del self._api
         except Exception:
@@ -369,11 +380,9 @@ class PPPPService(Service):
                         "Connection rejected by device", delay=self._note_connection_lost()
                     )
         except BaseException:
-            # Not yet published as self._api, so nothing else will close it.
-            try:
-                api.sock.close()
-            except OSError:
-                pass
+            # Not yet handed to self._api, so nothing else would ever close
+            # this socket or dump file on a timeout, reset or stop.
+            _release_api_resources(api)
             raise
 
         elapsed = (datetime.now() - started_at).total_seconds()

@@ -4028,6 +4028,8 @@ def _read_bed_leveling_grid(printer_index=None):
     except Exception as exc:
         log.warning(f"bed-leveling: gcode dump failed: {exc}")
         return None, ({"error": f"GCode dump failed: {exc}"}, 503)
+    finally:
+        _disconnect_mqtt_client(client)
 
     # Combine all resData fields into one text block for parsing
     combined = "\n".join(

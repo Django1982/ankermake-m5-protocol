@@ -783,3 +783,103 @@ def test_pppp_reports_link_state_to_ha(monkeypatch):
     svc._set_ha_pppp_connected(True)
     svc.worker_stop()
     assert updates == [{"pppp_connected": True}, {"pppp_connected": False}]
+
+
+# --- T-02.5-04 (BUG-17): PPPPService.worker_start must not leak its socket ---
+
+
+class _LeakSock:
+    def __init__(self):
+        self.closed = False
+
+    def shutdown(self, how):
+        pass
+
+    def close(self):
+        self.closed = True
+
+
+class _LeakDumper:
+    def __init__(self):
+        self.closed = False
+
+    def rx(self, data, addr):
+        pass
+
+    def tx(self, data, addr):
+        pass
+
+    def close(self):
+        self.closed = True
+
+
+def _pppp_connect_harness(monkeypatch, recv):
+    import web.service.pppp as pppp_mod
+
+    sock = _LeakSock()
+    dumper = _LeakDumper()
+    api = SimpleNamespace(
+        sock=sock,
+        state=PPPPState.Idle,
+        dumper=None,
+        connect_lan_search=lambda: None,
+        recv=recv,
+        process=lambda msg: None,
+    )
+    api.set_dumper = lambda d: setattr(api, "dumper", d)
+
+    monkeypatch.setitem(app.config, "config", FakeConfigManager(_config()))
+    monkeypatch.setitem(app.config, "pppp_dump", "/nonexistent/dump.txt")
+    monkeypatch.setattr(pppp_mod.cli.pppp, "pppp_resolve_printer_ip", lambda *a, **k: "192.168.1.10")
+    monkeypatch.setattr(pppp_mod, "Duid", SimpleNamespace(from_string=lambda s: s))
+    monkeypatch.setattr(pppp_mod.AnkerPPPPAsyncApi, "open_lan", classmethod(lambda cls, duid, host: api))
+    monkeypatch.setattr(pppp_mod.PacketWriter, "open", classmethod(lambda cls, filename, append=True: dumper))
+
+    svc = object.__new__(PPPPService)
+    svc.printer_index = 0
+    svc.xzyh_handlers = []
+    svc._handler_lock = threading.Lock()
+    svc._log_repeat_state = __import__("collections").OrderedDict()
+    svc._connected_event = threading.Event()
+    svc._connect_failure_count = 0
+    svc._connected_since = None
+    return svc, sock, dumper
+
+
+def test_pppp_worker_start_closes_socket_on_connection_reset(monkeypatch):
+    def recv(timeout=None):
+        raise ConnectionResetError("printer closed the session")
+
+    svc, sock, dumper = _pppp_connect_harness(monkeypatch, recv)
+
+    with pytest.raises(ServiceRestartSignal):
+        svc.worker_start()
+
+    assert sock.closed is True
+    assert dumper.closed is True
+    assert not hasattr(svc, "_api")
+
+
+def test_pppp_worker_start_closes_socket_on_connect_timeout(monkeypatch):
+    import web.service.pppp as pppp_mod
+
+    svc, sock, dumper = _pppp_connect_harness(monkeypatch, lambda timeout=None: None)
+    monkeypatch.setattr(pppp_mod, "_CONNECT_DEADLINE_SEC", 0)
+
+    with pytest.raises(ServiceRestartSignal):
+        svc.worker_start()
+
+    assert sock.closed is True
+    assert dumper.closed is True
+
+
+def test_pppp_force_close_api_closes_packet_dumper():
+    svc = object.__new__(PPPPService)
+    sock = _LeakSock()
+    dumper = _LeakDumper()
+    svc._api = SimpleNamespace(state=PPPPState.Disconnected, sock=sock, dumper=dumper)
+
+    svc._force_close_api()
+
+    assert sock.closed is True
+    assert dumper.closed is True
