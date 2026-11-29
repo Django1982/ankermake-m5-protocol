@@ -744,6 +744,24 @@ def _internal_video_header():
     return f"{_INTERNAL_VIDEO_HEADER}: {token}\r\n"  # ffmpeg -headers lines end in CRLF
 
 
+# Read-only camera endpoints a camera token opens (SEC-08). Home Assistant's MJPEG camera can
+# only authenticate through its URL, and that URL is visible to everyone who can see the HA
+# integration, so it carries this token rather than the API key.
+_CAMERA_TOKEN_PATHS = frozenset({"/api/camera/stream", "/api/camera/frame", "/api/snapshot", "/video"})
+
+
+def _camera_token_valid(supplied):
+    expected = app.config.get("camera_token")
+    return bool(expected and supplied and secrets.compare_digest(supplied, expected))
+
+
+def _camera_token_allows(req):
+    if req.method not in ("GET", "HEAD") or req.path not in _CAMERA_TOKEN_PATHS:
+        return False
+    # A snapshot saved to the gallery writes to disk: that needs the API key.
+    return not (req.path == "/api/snapshot" and _truthy_query_flag(req.args.get("save")))
+
+
 def _is_internal_video_request():
     token = app.config.get("internal_video_token")
     supplied = request.headers.get(_INTERNAL_VIDEO_HEADER, "")
@@ -3022,6 +3040,7 @@ def video_download():
         authed = (
             _session_is_authenticated()
             or _is_internal_video_request()
+            or _camera_token_valid(request.args.get("camera_token", ""))
             or (_hdr and secrets.compare_digest(_hdr, api_key))
             or (_qry and secrets.compare_digest(_qry, api_key))
         )
@@ -6120,7 +6139,12 @@ def webserver(config, printer_index, host, port, insecure=False, **kwargs):
     # Resolve API key: ENV var takes precedence over config file
     api_key = cli.config.resolve_api_key(config)
     app.config["api_key"] = api_key
-    cli.redact.set_secrets([api_key])
+    # Camera-only credential for clients that can authenticate only through a URL (SEC-08).
+    camera_token = os.getenv("ANKERCTL_CAMERA_TOKEN") or _ensure_private_secret_file(
+        config_root / "camera_token.key", nbytes=32
+    )
+    app.config["camera_token"] = camera_token
+    cli.redact.set_secrets([api_key, camera_token])
     cli.redact.install()
     if api_key:
         log.info("API key authentication enabled")
@@ -6609,8 +6633,15 @@ def _check_api_key():
     # handshakes never follow redirects, so /ws/* must be exempt too.
     url_key = request.args.get("apikey")
     header_key = request.headers.get("X-Api-Key")
-    if (url_key or header_key) and not _session_is_authenticated() and _key_attempts_blocked():
+    camera_token = request.args.get("camera_token")
+    if (url_key or header_key or camera_token) and not _session_is_authenticated() and _key_attempts_blocked():
         return _key_lockout_response()
+    if camera_token and not url_key and not header_key:
+        if _camera_token_valid(camera_token):
+            if _camera_token_allows(request):
+                return None  # this request only; no session
+            return jsonify({"error": "The camera token only grants camera access."}), 403
+        _record_key_failure()
     if url_key and secrets.compare_digest(url_key, api_key):
         if request.path.startswith("/api/") or request.path == "/video" or request.path.startswith("/ws/"):
             # Authorizes this request only: a key in an API URL never mints a year-long

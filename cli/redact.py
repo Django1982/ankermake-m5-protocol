@@ -15,6 +15,7 @@ import threading
 
 _REPLACEMENT = "REDACTED"
 _PATTERNS = (
+    re.compile(r"(?i)([?&]camera_token=)[^&\s\"'#]+"),
     re.compile(r"(?i)([?&]apikey=)[^&\s\"'#]+"),
     re.compile(r"(?i)(x-api-key:\s*)[^\s\"',;]+"),
     re.compile(r"(?i)(\bapi_key\s*[=:]\s*)[^\s\"',;&]+"),

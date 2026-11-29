@@ -654,7 +654,7 @@ class HomeAssistantService:
         """Return (mjpeg_url, snapshot_url) for this ankerctl instance.
 
         Uses the same host/port resolution as _publish_discovery().
-        Appends printer_index and apikey query params when available.
+        Appends printer_index and the camera-only token when available.
         """
         flask_host = os.getenv("FLASK_HOST") or "127.0.0.1"
         if flask_host in ("0.0.0.0", "::"):
@@ -662,17 +662,16 @@ class HomeAssistantService:
         flask_port = os.getenv("FLASK_PORT") or "4470"
 
         params = f"printer_index={self._printer_index}"
-        # app.config["api_key"] holds the resolved key (env var or config file);
-        # the env var alone misses keys set via the Setup UI / config set-password.
+        # The camera token, not the API key: these URLs are stored in Home Assistant, where
+        # everyone who can see the integration can read them (SEC-08).
         try:
             import web
 
-            api_key = web.app.config.get("api_key") or ""
+            camera_token = web.app.config.get("camera_token") or ""
         except Exception:
-            api_key = ""
-        api_key = api_key or os.getenv("ANKERCTL_API_KEY", "")
-        if api_key:
-            params += f"&apikey={api_key}"
+            camera_token = ""
+        if camera_token:
+            params += f"&camera_token={camera_token}"
 
         mjpeg_url = f"http://{flask_host}:{flask_port}/api/camera/stream?{params}"
         snapshot_url = f"http://{flask_host}:{flask_port}/api/snapshot?{params}"
@@ -754,9 +753,21 @@ class HomeAssistantService:
         if isinstance(entries, list):
             for entry in entries:
                 if entry.get("domain") == "mjpeg" and entry.get("title", "") == camera_name:
-                    self._ha_mjpeg_entry_id = entry.get("entry_id")
-                    log.debug(f"HA REST: existing MJPEG camera entry found ({self._ha_mjpeg_entry_id}), skipping")
-                    return
+                    entry_id = entry.get("entry_id")
+                    if self._camera_entry_current():
+                        self._ha_mjpeg_entry_id = entry_id
+                        log.debug(f"HA REST: existing MJPEG camera entry found ({entry_id}), skipping")
+                        return
+                    # Created by an older ankerctl, whose camera URLs carried the API key. HA does
+                    # not return an entry's URLs, so replace it once with camera-token URLs (SEC-08).
+                    log.info("HA: replacing the MJPEG camera entry created by an older ankerctl")
+                    if self._ha_rest_request(
+                        "DELETE", f"/api/config/config_entries/entry/{entry_id}",
+                        ha_base_url=ha_base_url, ha_token=ha_token,
+                    ) is None:
+                        log.warning("HA REST: could not replace the old MJPEG camera entry")
+                        return
+                    break
 
         # Start config flow
         flow_resp = self._ha_rest_request(
@@ -787,9 +798,48 @@ class HomeAssistantService:
 
         if result.get("type") == "create_entry":
             self._ha_mjpeg_entry_id = result.get("entry_id")
+            self._mark_camera_entry_current()
             log.info(f"HA: registered MJPEG camera {self._ha_mjpeg_entry_id}")
         else:
             log.warning(f"HA REST: unexpected flow result type: {result.get('type')}")
+
+    # Camera entries whose URLs use the camera token (version 1 of the scheme), per printer.
+    _CAMERA_ENTRY_SCHEME = 1
+
+    def _camera_entry_marker(self):
+        root = getattr(self._config_manager, "config_root", None)
+        return None if root is None else os.path.join(str(root), "ha_camera_entries.json")
+
+    def _camera_entry_current(self):
+        path = self._camera_entry_marker()
+        if path is None:
+            return True  # nowhere to remember it: never churn the entry
+        try:
+            with open(path) as fh:
+                return json.load(fh).get(self._printer_sn) == self._CAMERA_ENTRY_SCHEME
+        except (OSError, ValueError, AttributeError):
+            return False
+
+    def _mark_camera_entry_current(self):
+        path = self._camera_entry_marker()
+        if path is None:
+            return
+        try:
+            with open(path) as fh:
+                data = json.load(fh)
+            if not isinstance(data, dict):
+                data = {}
+        except (OSError, ValueError):
+            data = {}
+        data[self._printer_sn] = self._CAMERA_ENTRY_SCHEME
+        tmp = f"{path}.tmp-{threading.get_ident()}"
+        try:
+            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, "w") as fh:
+                json.dump(data, fh)
+            os.replace(tmp, path)
+        except OSError as err:
+            log.warning(f"HA: could not record the camera entry state: {err}")
 
     def _unregister_ha_mjpeg_camera(self):
         """Delete the MJPEG IP Camera config entry from Home Assistant on stop."""
@@ -804,7 +854,7 @@ class HomeAssistantService:
 
         entry_id = self._ha_mjpeg_entry_id
         result = self._ha_rest_request(
-            "DELETE", f"/api/config/config_entries/{entry_id}",
+            "DELETE", f"/api/config/config_entries/entry/{entry_id}",
             ha_base_url=ha_base_url, ha_token=ha_token,
         )
         if result is not None:

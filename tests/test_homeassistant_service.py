@@ -110,17 +110,20 @@ def test_homeassistant_publish_discovery_emits_expected_entities():
     assert len(client.published) == 16
 
 
-def test_homeassistant_ha_web_urls_use_resolved_api_key(monkeypatch):
+def test_homeassistant_ha_web_urls_use_the_camera_token_not_the_api_key(monkeypatch):
+    """The URLs are stored in Home Assistant, so they carry the camera-only token (SEC-08)."""
     svc = HomeAssistantService(
         FakeConfigManager(_service_config()), printer_sn="SN123", printer_name="Printer", printer_index=0
     )
     monkeypatch.delenv("ANKERCTL_API_KEY", raising=False)
     monkeypatch.setitem(web_module.app.config, "api_key", "resolved-key")
+    monkeypatch.setitem(web_module.app.config, "camera_token", "cam-token")
 
     mjpeg_url, snapshot_url = svc._ha_web_urls()
 
-    assert "apikey=resolved-key" in mjpeg_url
-    assert "apikey=resolved-key" in snapshot_url
+    for url in (mjpeg_url, snapshot_url):
+        assert "camera_token=cam-token" in url
+        assert "resolved-key" not in url and "apikey=" not in url
 
 
 def test_homeassistant_on_connect_and_light_command(monkeypatch):
