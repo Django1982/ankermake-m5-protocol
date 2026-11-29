@@ -782,6 +782,16 @@ class TimelapseService:
                 suffix="_partial",
             )
 
+    def shutdown(self):
+        """Stop capture threads and timers when the owning service goes away.
+
+        Captured frames stay in the in-progress directory; the next instance
+        recovers them in _scan_in_progress_captures().
+        """
+        self._stop_capture_thread()
+        with self._lock:
+            self._cancel_finalize_timer()
+
     def handle_mqtt_service_stopped(self):
         """Restore light/video state when the MQTT service stops mid-capture.
 

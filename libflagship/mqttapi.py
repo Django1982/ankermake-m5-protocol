@@ -10,6 +10,11 @@ from libflagship import ROOT_DIR
 from libflagship.mqtt import MqttMsg, MqttPktType
 
 
+def _is_type(obj, msgtype):
+    """True for a JSON object (dict) whose commandType is msgtype."""
+    return isinstance(obj, dict) and obj.get("commandType") == msgtype
+
+
 class AnkerMQTTBaseClient:
 
     def __init__(self, printersn, mqtt, key, guid=None):
@@ -56,7 +61,11 @@ class AnkerMQTTBaseClient:
             log.error(f"Failed to decode mqtt message\n Exception: {E}\n Message : {hexStr}")
             return
 
-        data = json.loads(pkt.data)
+        try:
+            data = json.loads(pkt.data)
+        except (ValueError, TypeError) as E:
+            log.error(f"Ignoring mqtt message that is not JSON: {E}")
+            return
         if isinstance(data, list):
             self._queue.append((msg, data))
         else:
@@ -90,6 +99,18 @@ class AnkerMQTTBaseClient:
 
         return cls(printersn, client, key)
 
+    def _loop(self, timeout):
+        """Run one paho network iteration; raise if the connection is gone.
+
+        paho's loop() reports a dropped connection through its return code
+        and returns immediately, so ignoring it turns every caller's wait
+        loop into a busy spin that never notices the disconnect.
+        """
+        rc = self._mqtt.loop(timeout=timeout)
+        if rc not in (None, mqtt.MQTT_ERR_SUCCESS):
+            self._connected = False
+            raise ConnectionResetError(f"MQTT connection lost (rc={rc}: {mqtt.error_string(rc)})")
+
     def connect(self, server, port=8789, timeout=60):
         self._mqtt.connect(server, port, timeout)
 
@@ -98,7 +119,7 @@ class AnkerMQTTBaseClient:
 
         while datetime.now() < end:
             timeout = (end - datetime.now()).total_seconds()
-            self._mqtt.loop(timeout=timeout)
+            self._loop(timeout=timeout)
             if self._connected:
                 return
 
@@ -162,12 +183,12 @@ class AnkerMQTTBaseClient:
         self._mqtt.loop_forever()
 
     def fetch(self, timeout=1.0):
-        self._mqtt.loop(timeout=timeout)
+        self._loop(timeout=timeout)
         return self.clear_queue()
 
     def fetchloop(self):
         while True:
-            self._mqtt.loop(timeout=1.0)
+            self._loop(timeout=1.0)
             yield from self.clear_queue()
 
     def clear_queue(self):
@@ -182,10 +203,10 @@ class AnkerMQTTBaseClient:
 
         while datetime.now() < end:
             timeout = (end - datetime.now()).total_seconds()
-            self._mqtt.loop(timeout=timeout)
+            self._loop(timeout=timeout)
             for _, body in self.clear_queue():
                 for obj in body:
-                    if obj["commandType"] == msgtype:
+                    if _is_type(obj, msgtype):
                         return obj
 
         return None
@@ -205,10 +226,10 @@ class AnkerMQTTBaseClient:
         # Phase 1: wait for first response
         end = datetime.now() + timedelta(seconds=timeout)
         while datetime.now() < end:
-            self._mqtt.loop(timeout=min(0.1, (end - datetime.now()).total_seconds()))
+            self._loop(timeout=min(0.1, (end - datetime.now()).total_seconds()))
             for _, body in self.clear_queue():
                 for obj in body:
-                    if obj["commandType"] == msgtype:
+                    if _is_type(obj, msgtype):
                         results.append(obj)
             if results:
                 break
@@ -219,10 +240,10 @@ class AnkerMQTTBaseClient:
         # Phase 2: keep collecting for collect_window seconds
         window_end = datetime.now() + timedelta(seconds=collect_window)
         while datetime.now() < window_end:
-            self._mqtt.loop(timeout=min(0.1, (window_end - datetime.now()).total_seconds()))
+            self._loop(timeout=min(0.1, (window_end - datetime.now()).total_seconds()))
             for _, body in self.clear_queue():
                 for obj in body:
-                    if obj["commandType"] == msgtype:
+                    if _is_type(obj, msgtype):
                         results.append(obj)
 
         return results

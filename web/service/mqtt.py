@@ -1025,7 +1025,15 @@ class MqttQueue(Service):
             self._send_status_query()
             self._last_query = now
 
-        for msg, body in self.client.fetch(timeout=timeout):
+        try:
+            messages = self.client.fetch(timeout=timeout)
+        except ConnectionError as err:
+            # Broker closed the connection: reconnect now instead of spinning
+            # until the no-message timeout notices.
+            log.warning("MQTT: %s — reconnecting", err)
+            raise ServiceRestartSignal(f"MQTT connection lost: {err}", delay=1.0) from err
+
+        for msg, body in messages:
             self._last_message_time = time.time()
             self._silent_reconnect_count = 0
             if not getattr(self, "_printer_talking", False):
@@ -1853,19 +1861,52 @@ class MqttQueue(Service):
 
     def _notification_worker(self):
         while True:
-            event, payload, include_image, preview_url = self._notification_queue.get()
+            item = self._notification_queue.get()
+            if item is None:  # shutdown sentinel from _release_worker_resources()
+                self._notification_queue.task_done()
+                return
+            event, payload, include_image, preview_url = item
+            cleanup_paths = []
             try:
                 attachments = None
-                cleanup_paths = []
                 if include_image and self._notifier.is_event_enabled(event):
                     attachments, cleanup_paths = self._notifier.build_attachments(preview_url=preview_url)
                 self._notifier.send(event, payload=payload, attachments=attachments)
-                if cleanup_paths:
-                    self._notifier.cleanup_attachments(cleanup_paths)
             except Exception:
                 log.exception(f"{self.name}: failed to dispatch notification for event {event!r}")
             finally:
+                if cleanup_paths:
+                    try:
+                        self._notifier.cleanup_attachments(cleanup_paths)
+                    except Exception:
+                        log.exception(f"{self.name}: failed to clean up notification attachments")
                 self._notification_queue.task_done()
+
+    def run(self):
+        try:
+            super().run()
+        finally:
+            self._release_worker_resources()
+
+    def _release_worker_resources(self):
+        """Release what worker_init() created, once the service thread exits
+        (shutdown or replace_service()); worker_stop() runs on every restart
+        and must keep these alive."""
+        timelapse = getattr(self, "_timelapse", None)
+        if timelapse is not None and hasattr(timelapse, "shutdown"):
+            try:
+                timelapse.shutdown()
+            except Exception:
+                log.exception(f"{self.name}: timelapse shutdown failed")
+        history = getattr(self, "_history", None)
+        if history is not None:
+            try:
+                history.close()
+            except Exception:
+                log.exception(f"{self.name}: closing print history failed")
+        notification_queue = getattr(self, "_notification_queue", None)
+        if notification_queue is not None:
+            notification_queue.put(None)
 
     def set_debug_logging(self, enabled):
         self._debug_log_payloads = enabled
