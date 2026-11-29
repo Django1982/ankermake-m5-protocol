@@ -323,8 +323,11 @@ def test_register_mjpeg_camera_idempotency_matches_own_entry(monkeypatch):
 
 
 def test_start_and_stop_hold_lock(monkeypatch):
-    """Fix 3: start()/stop() must hold self._lock for their duration so two
-    near-simultaneous reload_config() calls can't race on self._client."""
+    """start() holds self._lock while it creates the client, so two
+    near-simultaneous reload_config() calls can't race on self._client.
+    stop() only swaps the client out under the lock; the blocking teardown
+    (REST DELETE, paho loop_stop) runs outside it, because paho callbacks
+    take the same lock on the network thread being joined."""
     fake_client = FakeMQTTClient()
     svc_holder = []
     lock_states_on_connect = []
@@ -361,7 +364,7 @@ def test_start_and_stop_hold_lock(monkeypatch):
     svc._unregister_ha_mjpeg_camera = spy_unregister
     svc.stop()
 
-    assert lock_states_on_unregister == [True]
+    assert lock_states_on_unregister == [False]
 
 
 def test_rapid_reconnect_no_thread_leak():
@@ -415,9 +418,32 @@ def test_update_state_before_connect_is_cached_and_published_on_connect(monkeypa
     assert states and states[-1]["mqtt_connected"] is True
 
 
-def test_on_connect_does_not_wait_for_lock_held_by_stop(monkeypatch):
-    """stop() holds _lock while loop_stop() joins paho's network thread, so
-    _on_connect() (running on that thread) must never block on _lock."""
+def test_stop_does_not_hold_lock_while_joining_paho_thread(monkeypatch):
+    """stop() must not hold _lock while loop_stop() joins paho's network
+    thread: callbacks on that thread (_on_connect, light commands) take _lock,
+    so joining under it would deadlock."""
+    svc = HomeAssistantService(FakeConfigManager(_service_config()), printer_sn="SN123", printer_name="Printer")
+    monkeypatch.setattr(svc, "_unregister_ha_mjpeg_camera", lambda: None)
+    lock_free_during_join = []
+
+    def loop_stop():
+        acquired = svc._lock.acquire(blocking=False)
+        lock_free_during_join.append(acquired)
+        if acquired:
+            svc._lock.release()
+
+    client = FakeMQTTClient()
+    client.loop_stop = loop_stop
+    svc._client = client
+    svc._connected = True
+
+    svc.stop()
+
+    assert lock_free_during_join == [True]
+
+
+def test_on_connect_replays_state_without_taking_lock(monkeypatch):
+    """The state replay in _on_connect() uses _state_publish_lock, not _lock."""
     real_thread = threading.Thread
     svc = HomeAssistantService(FakeConfigManager(_service_config()), printer_sn="SN123", printer_name="Printer")
     monkeypatch.setattr(svc, "_register_ha_mjpeg_camera", lambda: None)
@@ -427,10 +453,11 @@ def test_on_connect_does_not_wait_for_lock_held_by_stop(monkeypatch):
     )
     client = FakeMQTTClient()
     svc._client = client
+    svc._state["mqtt_connected"] = True
 
     done = threading.Event()
+    worker = real_thread(target=lambda: (svc._publish_state(), done.set()))
     with svc._lock:
-        worker = real_thread(target=lambda: (svc._on_connect(client, None, None, 0), done.set()))
         worker.start()
-        assert done.wait(2.0), "_on_connect blocked on _lock (deadlock with stop())"
+        assert done.wait(2.0), "_publish_state() blocked on _lock"
     worker.join(2.0)

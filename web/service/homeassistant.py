@@ -220,26 +220,35 @@ class HomeAssistantService:
             self._client.loop_start()
 
     def stop(self):
-        """Disconnect from the HA MQTT broker and mark device offline."""
+        """Disconnect from the HA MQTT broker and mark device offline.
+
+        Only the hand-over of the client happens under self._lock. The
+        teardown itself (joining paho's network thread, the REST DELETE)
+        runs outside it: paho callbacks such as _handle_light_command()
+        take self._lock on that network thread, so joining it under the
+        lock deadlocks.
+        """
         with self._lock:
-            self._unregister_ha_mjpeg_camera()
-
-            if not self._client:
-                return
-
+            client = self._client
+            was_connected = self._connected
+            avail_thread = self._availability_thread
+            self._client = None
+            self._connected = False
+            self._availability_thread = None
             self._stop_event.set()
-            if self._availability_thread and self._availability_thread.is_alive():
-                self._availability_thread.join(timeout=5)
 
+        if client is not None:
+            if avail_thread and avail_thread.is_alive():
+                avail_thread.join(timeout=5)
             try:
-                self._publish(self._availability_topic(), "offline", retain=True)
-                self._client.disconnect()
-                self._client.loop_stop()
+                if was_connected:
+                    client.publish(self._availability_topic(), "offline", qos=0, retain=True)
+                client.disconnect()
+                client.loop_stop()
             except Exception as err:
                 log.warning(f"HA MQTT: disconnect error: {err}")
-            finally:
-                self._client = None
-                self._connected = False
+
+        self._unregister_ha_mjpeg_camera()
 
     # ------------------------------------------------------------------
     # Callbacks
@@ -251,7 +260,22 @@ class HomeAssistantService:
             return
 
         log.info("HA MQTT: connected to broker")
-        self._connected = True
+        # Runs on paho's network thread: shared state changes under the lock.
+        # Bump the generation and give the new heartbeat its own stop event,
+        # so a previous heartbeat exits on its own without being joined here.
+        with self._lock:
+            self._connected = True
+            old_stop_event = self._stop_event
+            self._availability_generation += 1
+            gen = self._availability_generation
+            self._stop_event = threading.Event()
+            stop_event = self._stop_event
+            self._availability_thread = threading.Thread(
+                target=self._availability_loop, args=(gen, stop_event),
+                daemon=True, name="ha-mqtt-avail",
+            )
+            avail_thread = self._availability_thread
+        old_stop_event.set()
 
         # Publish discovery configs
         self._publish_discovery()
@@ -269,23 +293,13 @@ class HomeAssistantService:
         client.subscribe(light_cmd_topic, qos=1)
         log.info(f"HA MQTT: subscribed to {light_cmd_topic}")
 
-        # Start availability heartbeat — stop any existing thread first to avoid leaks.
-        # Bump generation so stale threads self-terminate even if they miss the
-        # stop event (prevents thread accumulation on rapid reconnects).
-        if self._availability_thread and self._availability_thread.is_alive():
-            self._stop_event.set()
-            self._availability_thread.join(timeout=2)
-            self._availability_thread = None
-        self._availability_generation += 1
-        self._stop_event.clear()
-        gen = self._availability_generation
-        self._availability_thread = threading.Thread(
-            target=self._availability_loop, args=(gen,), daemon=True, name="ha-mqtt-avail"
-        )
-        self._availability_thread.start()
+        avail_thread.start()
 
-        # Register MJPEG camera via HA config_entries REST API (best-effort)
-        self._register_ha_mjpeg_camera()
+        # Register MJPEG camera via HA config_entries REST API (best-effort).
+        # Up to three 10 s HTTP calls: never on paho's network thread.
+        threading.Thread(
+            target=self._register_ha_mjpeg_camera, daemon=True, name="ha-camera-register"
+        ).start()
 
     def _on_disconnect(self, client, userdata, rc):
         self._connected = False
@@ -336,6 +350,8 @@ class HomeAssistantService:
         if not self._enabled:
             return
 
+        # Always cache, even while disconnected: _on_connect() publishes the
+        # full state, so nothing reported before the connection is lost.
         with self._lock:
             changed = False
             for key, value in kwargs.items():
@@ -367,14 +383,16 @@ class HomeAssistantService:
     def _state_topic(self):
         return f"{self._topic_prefix}/{self._printer_sn}/state"
 
-    def _availability_loop(self, my_generation):
+    def _availability_loop(self, my_generation, stop_event=None):
         """Periodically publish availability to keep HA happy."""
-        while not self._stop_event.is_set():
+        if stop_event is None:
+            stop_event = self._stop_event
+        while not stop_event.is_set():
             if self._availability_generation != my_generation:
                 log.debug("HA MQTT: stale availability thread exiting")
                 return
             self._publish(self._availability_topic(), "online", retain=True)
-            self._stop_event.wait(_AVAILABILITY_TIMEOUT)
+            stop_event.wait(_AVAILABILITY_TIMEOUT)
 
     def _publish_state(self):
         """Publish the full state JSON to the state topic.
