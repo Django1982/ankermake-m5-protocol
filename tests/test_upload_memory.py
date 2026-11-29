@@ -164,7 +164,7 @@ def test_send_file_pipeline_peak_memory(monkeypatch):
     svc = object.__new__(FileTransferService)
     svc.PROGRESS_INTERVAL = 0.0
     svc._notify_upload = lambda payload: None
-    svc._notify_apprise_upload = lambda *a: None
+    svc._notify_apprise_upload = lambda *a, **k: None
     received = []
 
     def fake_send(api, fui, payload, rate_limit_mbps=None, progress_cb=None, show_progress=True):

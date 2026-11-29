@@ -52,6 +52,18 @@ class FileTransferService(Service):
 
     def worker_init(self):
         self._notifier = AppriseNotifier(app.config["config"])
+        self._notifiers = {}
+
+    def _notifier_for(self, printer_index):
+        """Notifier using the given printer's notification settings."""
+        if printer_index is None:
+            return self._notifier
+        notifiers = self.__dict__.setdefault("_notifiers", {})
+        notifier = notifiers.get(printer_index)
+        if notifier is None:
+            notifier = AppriseNotifier(app.config["config"], printer_index=printer_index)
+            notifiers[printer_index] = notifier
+        return notifier
 
     def worker_run(self, timeout):
         self.idle(timeout=timeout)
@@ -208,15 +220,19 @@ class FileTransferService(Service):
                     "sent": fui.size,
                     "start_print": start_print_flag,
                 })
-                self._notify_apprise_upload(upload_name, fui.size, start_print)
             finally:
                 _close_pppp_api(api)
+        # Outside reserve_session(): the Apprise POST can take seconds and
+        # must not keep video and timelapse off the printer meanwhile.
+        self._notify_apprise_upload(
+            upload_name, fui.size, start_print, printer_index=effective_printer_index
+        )
 
-    def _notify_apprise_upload(self, filename, size_bytes, start_print):
+    def _notify_apprise_upload(self, filename, size_bytes, start_print, printer_index=None):
         payload = {
             "filename": filename,
             "size": format_bytes(size_bytes),
             "size_bytes": size_bytes,
             "start_print": bool(start_print),
         }
-        self._notifier.send(EVENT_GCODE_UPLOADED, payload=payload)
+        self._notifier_for(printer_index).send(EVENT_GCODE_UPLOADED, payload=payload)

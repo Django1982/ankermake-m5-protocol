@@ -135,6 +135,9 @@ class PPPPService(Service):
         self._connected_event = threading.Event()
         self._connect_failure_count = 0
         self._connected_since = None
+        # Incremented per established connection; consumers compare it
+        # instead of id(self._api), which CPython can reuse.
+        self.connection_generation = 0
         super().__init__()
 
     def _note_connection_lost(self):
@@ -381,6 +384,7 @@ class PPPPService(Service):
             elapsed,
         )
         self._api = api
+        self.connection_generation = getattr(self, "connection_generation", 0) + 1
         self._connected_event.set()
         self._connected_since = datetime.now()
         self._set_ha_pppp_connected(True)

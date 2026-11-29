@@ -125,7 +125,7 @@ def test_send_bytes_closes_the_pppp_socket(monkeypatch, fail):
 
     svc = object.__new__(FileTransferService)
     svc._notify_upload = lambda payload: None
-    svc._notify_apprise_upload = lambda *a: None
+    svc._notify_apprise_upload = lambda *a, **k: None
     monkeypatch.setattr("web.service.filetransfer.borrow_mqtt", lambda idx=None: _Borrow())
     monkeypatch.setattr("web.service.filetransfer.cli.pppp.pppp_open", lambda *a, **k: api)
     monkeypatch.setattr("web.service.filetransfer.cli.pppp.pppp_send_file", fake_send)
