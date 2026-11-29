@@ -50,7 +50,12 @@ def pppp_open(config, printer_index, timeout=None, dumpfile=None):
             + (f" (attempt {attempt})" if attempt > 1 else "")
         )
 
-        api.connect_lan_search()
+        try:
+            api.connect_lan_search()
+        except BaseException:
+            # The thread is not running yet, so nothing else owns the socket.
+            api.sock.close()
+            raise
         api.start()
 
         # Cap each attempt to a sub-window of the overall deadline. A silent

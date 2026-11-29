@@ -307,63 +307,71 @@ class PPPPService(Service):
             )
 
         api = AnkerPPPPAsyncApi.open_lan(Duid.from_string(printer.p2p_duid), host=ip_addr)
-        if app.config["pppp_dump"]:
-            dumpfile = app.config["pppp_dump"]
-            log.info(f"Logging all pppp traffic to {dumpfile!r}")
-            pktwr = PacketWriter.open(dumpfile)
-            api.set_dumper(pktwr)
+        try:
+            if app.config["pppp_dump"]:
+                dumpfile = app.config["pppp_dump"]
+                log.info(f"Logging all pppp traffic to {dumpfile!r}")
+                pktwr = PacketWriter.open(dumpfile)
+                api.set_dumper(pktwr)
 
-        started_at = datetime.now()
-        self._log_repeated(
-            logging.INFO,
-            ("connect_attempt", printer_index, ip_addr),
-            "%s: trying connect to printer %s (%s) over pppp using ip %s "
-            "(deadline=%.1fs)",
-            self.name,
-            printer.name,
-            printer.p2p_duid,
-            ip_addr,
-            _CONNECT_DEADLINE_SEC,
-        )
+            started_at = datetime.now()
+            self._log_repeated(
+                logging.INFO,
+                ("connect_attempt", printer_index, ip_addr),
+                "%s: trying connect to printer %s (%s) over pppp using ip %s "
+                "(deadline=%.1fs)",
+                self.name,
+                printer.name,
+                printer.p2p_duid,
+                ip_addr,
+                _CONNECT_DEADLINE_SEC,
+            )
 
-        api.connect_lan_search()
+            api.connect_lan_search()
 
-        while api.state != PPPPState.Connected:
-            remaining = (deadline - datetime.now()).total_seconds()
-            if remaining <= 0:
-                elapsed = (datetime.now() - started_at).total_seconds()
-                self._log_repeated(
-                    logging.WARNING,
-                    ("connect_timeout", printer_index, ip_addr),
-                    "%s: PPPP connection timed out after %.1fs "
-                    "(printer=%s, ip=%s, state=%s)",
-                    self.name,
-                    elapsed,
-                    printer.name,
-                    ip_addr,
-                    getattr(api, "state", None),
-                )
-                raise ServiceRestartSignal(
-                    "Connection rejected by device", delay=self._note_connection_lost()
-                )
+            while api.state != PPPPState.Connected:
+                remaining = (deadline - datetime.now()).total_seconds()
+                if remaining <= 0:
+                    elapsed = (datetime.now() - started_at).total_seconds()
+                    self._log_repeated(
+                        logging.WARNING,
+                        ("connect_timeout", printer_index, ip_addr),
+                        "%s: PPPP connection timed out after %.1fs "
+                        "(printer=%s, ip=%s, state=%s)",
+                        self.name,
+                        elapsed,
+                        printer.name,
+                        ip_addr,
+                        getattr(api, "state", None),
+                    )
+                    raise ServiceRestartSignal(
+                        "Connection rejected by device", delay=self._note_connection_lost()
+                    )
+                try:
+                    msg = api.recv(timeout=remaining)
+                    api.process(msg)
+                except ConnectionResetError:
+                    elapsed = (datetime.now() - started_at).total_seconds()
+                    self._log_repeated(
+                        logging.WARNING,
+                        ("connect_reset", printer_index, ip_addr),
+                        "%s: PPPP connection reset after %.1fs "
+                        "(printer=%s, ip=%s)",
+                        self.name,
+                        elapsed,
+                        printer.name,
+                        ip_addr,
+                    )
+                    raise ServiceRestartSignal(
+                        "Connection rejected by device", delay=self._note_connection_lost()
+                    )
+        except BaseException:
+            # Not yet published as self._api, so nothing else will close it.
             try:
-                msg = api.recv(timeout=remaining)
-                api.process(msg)
-            except ConnectionResetError:
-                elapsed = (datetime.now() - started_at).total_seconds()
-                self._log_repeated(
-                    logging.WARNING,
-                    ("connect_reset", printer_index, ip_addr),
-                    "%s: PPPP connection reset after %.1fs "
-                    "(printer=%s, ip=%s)",
-                    self.name,
-                    elapsed,
-                    printer.name,
-                    ip_addr,
-                )
-                raise ServiceRestartSignal(
-                    "Connection rejected by device", delay=self._note_connection_lost()
-                )
+                api.sock.close()
+            except OSError:
+                pass
+            raise
 
         elapsed = (datetime.now() - started_at).total_seconds()
         log.info(

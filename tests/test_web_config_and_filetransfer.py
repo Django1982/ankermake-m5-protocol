@@ -196,7 +196,7 @@ def test_filetransfer_send_file_happy_path(monkeypatch):
 
     fake_api = SimpleNamespace(
         aabb_request=lambda *args, **kwargs: notifications.append({"print_started": True}),
-        stop=lambda: notifications.append({"stopped": True}),
+        stop=lambda timeout=None: notifications.append({"stopped": True}) or True,
     )
 
     send_calls = []

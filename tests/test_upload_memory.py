@@ -184,7 +184,7 @@ def test_send_file_pipeline_peak_memory(monkeypatch):
 
     monkeypatch.setattr("web.service.filetransfer.borrow_mqtt", lambda idx=None: _Borrow())
     monkeypatch.setattr("web.service.filetransfer.cli.pppp.pppp_open",
-                        lambda *a, **k: SimpleNamespace(aabb_request=lambda *a, **k: None, stop=lambda: None))
+                        lambda *a, **k: SimpleNamespace(aabb_request=lambda *a, **k: None, stop=lambda timeout=None: True))
     monkeypatch.setattr("web.service.filetransfer.cli.pppp.pppp_send_file", fake_send)
     monkeypatch.setitem(app.config, "config", SimpleNamespace(open=lambda: _NullCtx()))
     monkeypatch.setitem(app.config, "pppp_dump", None)

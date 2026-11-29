@@ -153,6 +153,11 @@ class AnkerMQTTBaseClient:
             self._mqtt.subscribe(topic)
         return topics
 
+    def disconnect(self):
+        """Send MQTT DISCONNECT and close the connection to the broker."""
+        self._connected = False
+        self._mqtt.disconnect()
+
     def loop(self):
         self._mqtt.loop_forever()
 

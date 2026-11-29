@@ -601,7 +601,7 @@ def test_filetransfer_notify_upload_swallow_and_error_paths(monkeypatch):
         with pytest.raises(ConnectionError, match="No pppp connection"):
             svc.send_file(fd, user_name="alice")
 
-        api = SimpleNamespace(stop=lambda: uploads.append({"status": "stopped"}))
+        api = SimpleNamespace(stop=lambda timeout=None: uploads.append({"status": "stopped"}) or True)
         monkeypatch.setattr("web.service.filetransfer.cli.pppp.pppp_open", lambda *args, **kwargs: api)
         monkeypatch.setattr(
             "web.service.filetransfer.cli.pppp.pppp_send_file",

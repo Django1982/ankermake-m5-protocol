@@ -19,6 +19,24 @@ from libflagship.notifications.events import EVENT_GCODE_UPLOADED
 from ..notifications import AppriseNotifier, format_bytes
 
 
+# How long to wait for the PPPP thread before closing its socket anyway.
+_PPPP_STOP_TIMEOUT = 5.0
+
+
+def _close_pppp_api(api):
+    """Stop the PPPP thread (bounded) and release its UDP socket."""
+    try:
+        if not api.stop(timeout=_PPPP_STOP_TIMEOUT):
+            log.warning("PPPP upload thread did not stop in time; closing its socket")
+    finally:
+        sock = getattr(api, "sock", None)
+        if sock is not None:
+            try:
+                sock.close()
+            except OSError as exc:
+                log.debug(f"PPPP socket close failed: {exc}")
+
+
 class FileTransferService(Service):
 
     REPLY_TIMEOUT = 10.0
@@ -192,7 +210,7 @@ class FileTransferService(Service):
                 })
                 self._notify_apprise_upload(upload_name, fui.size, start_print)
             finally:
-                api.stop()
+                _close_pppp_api(api)
 
     def _notify_apprise_upload(self, filename, size_bytes, start_print):
         payload = {

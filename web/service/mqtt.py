@@ -1067,6 +1067,10 @@ class MqttQueue(Service):
         if not keep_ha and getattr(self, "_ha", None) is not None:
             self._ha.stop()
         if hasattr(self, "client"):
+            try:
+                self.client.disconnect()
+            except Exception as exc:
+                log.debug(f"MQTT disconnect failed: {exc}")
             del self.client
 
     def _send_status_query(self):

@@ -1,5 +1,6 @@
 import os
 import socket
+import struct
 import string
 import hashlib
 import logging as log
@@ -394,28 +395,41 @@ class AnkerPPPPBaseApi(Thread):
     def set_dumper(self, dumper):
         self.dumper = dumper
 
-    def stop(self):
+    def stop(self, timeout=None):
+        """Ask the thread to exit; return True once it has (False on timeout)."""
         self.running = False
-        self.stopped.wait()
+        return self.stopped.wait(timeout)
 
     def run(self):
         log.debug("Started pppp thread")
-        while self.running:
+        try:
+            while self.running:
+                try:
+                    msg = self.recv(timeout=0.05)
+                    self.process(msg)
+                except TimeoutError:
+                    pass
+                except ConnectionResetError:
+                    break
+                except OSError as exc:
+                    log.warning("PPPP: socket error, stopping session: %s", exc)
+                    break
+                except (ValueError, AssertionError, IndexError, struct.error) as exc:
+                    # One stray or corrupt datagram must not end the session.
+                    log.warning("PPPP: ignoring malformed packet: %s", exc)
+
+                for idx, ch in enumerate(self.chans):
+                    for pkt in ch.poll():
+                        self.send(pkt)
+
             try:
-                msg = self.recv(timeout=0.05)
-                self.process(msg)
-            except TimeoutError:
-                pass
-            except ConnectionResetError:
-                break
-
-            for idx, ch in enumerate(self.chans):
-                for pkt in ch.poll():
-                    self.send(pkt)
-
-        self.send(PktClose())
-
-        self.stopped.set()
+                self.send(PktClose())
+            except OSError as exc:
+                log.debug("PPPP: could not send CLOSE: %s", exc)
+        finally:
+            # Always signal: stop() waits on this, and callers hold session
+            # locks while they do.
+            self.stopped.set()
 
     @property
     def host(self):
@@ -460,6 +474,9 @@ class AnkerPPPPBaseApi(Thread):
 
         elif msg.type == Type.ALIVE:
             self.send(PktAliveAck())
+
+        elif msg.type in (Type.DRW, Type.DRW_ACK) and not 0 <= msg.chan < len(self.chans):
+            log.warning("PPPP: ignoring packet for invalid channel %s", msg.chan)
 
         elif msg.type == Type.DRW:
             self.send(PktDrwAck(chan=msg.chan, count=1, acks=[msg.index]))
