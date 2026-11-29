@@ -765,7 +765,7 @@ def borrow_pppp(printer_index=None, ready=True):
             try:
                 yield pppp
             finally:
-                app.svc.put(name)
+                app.svc.put(name, pppp)
             return
         except (AssertionError, KeyError, AttributeError) as err:
             last_error = err

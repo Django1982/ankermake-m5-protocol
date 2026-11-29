@@ -317,7 +317,7 @@ class VideoQueue(Service):
                 self.pppp.await_ready()
             except ServiceStoppedError:
                 try:
-                    app.svc.put(self._pppp_service_name())
+                    app.svc.put(self._pppp_service_name(), self.pppp)
                 except Exception:
                     pass
                 self._pppp_ref_held = False
@@ -504,7 +504,7 @@ class VideoQueue(Service):
                 )
                 self._awaiting_pppp_recycle = True
                 self._pppp_recycle_requested_at = time.monotonic()
-                app.svc.put(self._pppp_service_name())
+                app.svc.put(self._pppp_service_name(), self.pppp)
                 self._pppp_ref_held = False
 
             self.pppp = None
@@ -713,7 +713,7 @@ class VideoQueue(Service):
             if self._recycle_pppp_on_restart:
                 log.info("%s: releasing PPPP so it can be recycled for video recovery", self.name)
                 self._awaiting_pppp_recycle = True
-            app.svc.put(self._pppp_service_name())
+            app.svc.put(self._pppp_service_name(), self.pppp)
             self._pppp_ref_held = False
             self.pppp = None
         elif self.pppp and self._pppp_ref_held:

@@ -6,7 +6,6 @@ import time
 
 from enum import Enum
 from threading import Thread, Event, Lock, RLock, current_thread
-from datetime import datetime, timedelta
 import queue
 from queue import Queue
 
@@ -18,18 +17,19 @@ _REPLACE_SERVICE_JOIN_TIMEOUT_SECONDS = 1.0
 
 
 class Holdoff:
+    """Retry delay on the monotonic clock (immune to NTP/DST wall-clock steps)."""
 
     def __init__(self):
         self.deadline = None
 
     def reset(self, delay=None):
-        self.deadline = datetime.now()
+        self.deadline = time.monotonic()
         if delay:
-            self.deadline += timedelta(seconds=delay)
+            self.deadline += delay
 
     @property
     def passed(self):
-        return self.deadline is None or datetime.now() > self.deadline
+        return self.deadline is None or time.monotonic() > self.deadline
 
 
 class ServiceError(Exception):
@@ -93,15 +93,18 @@ class Service(Thread):
     def name(self):
         return type(self).__name__
 
+    # Decide on `wanted` alone: the thread may not have acted on the previous
+    # request yet, so `state` can still show the old value. Checking it here
+    # dropped a stop() issued right after start() (and vice versa).
     def start(self):
-        if self.wanted or self.state in (RunState.Starting, RunState.Running):
+        if self.wanted:
             return
         log.info(f"{self.name}: Requesting start")
         self.wanted = True
         self._event.set()
 
     def stop(self):
-        if (not self.wanted) or self.state in (RunState.Stopping, RunState.Stopped):
+        if not self.wanted:
             return
         log.info(f"{self.name}: Requesting stop")
         self.wanted = False
@@ -113,7 +116,7 @@ class Service(Thread):
         Safe to call from any thread. Used when an external event means the
         service should stop waiting (e.g. a new WebSocket client connected).
         """
-        self._holdoff.deadline = datetime.now()
+        self._holdoff.reset()
         self._event.set()
 
     def restart(self):
@@ -288,7 +291,9 @@ class Service(Thread):
                 raise ValueError("Unknown state value")
 
         log.debug(f"{self.name}: Shutting down thread")
-        if self.state == RunState.Running:
+        # Stopping means worker_start() succeeded but worker_stop() has not
+        # run yet (e.g. shutdown during a restart holdoff).
+        if self.state in (RunState.Running, RunState.Stopping):
             self.handlers.clear()
             with self._handlers_lock:
                 self._handlers_snapshot = ()
@@ -323,18 +328,19 @@ class Service(Thread):
 
     @contextlib.contextmanager
     def tap(self, handler):
-        self.handlers.append(handler)
         with self._handlers_lock:
+            self.handlers.append(handler)
             self._handlers_dirty = True
         try:
             yield self
         finally:
-            try:
-                self.handlers.remove(handler)
-                with self._handlers_lock:
+            with self._handlers_lock:
+                try:
+                    self.handlers.remove(handler)
+                except ValueError:
+                    pass
+                else:
                     self._handlers_dirty = True
-            except ValueError:
-                pass
 
     def await_ready(self):
         # N-5: Use Event.wait instead of polling loop
@@ -588,17 +594,29 @@ class ServiceManager:
             return svc
 
         except ServiceError:
-            self.put(name)
+            self.put(name, svc)
             raise
 
-    def put(self, name: str):
+    def put(self, name: str, svc: Service = None):
+        """Release a reference taken by get().
+
+        Pass the instance get() returned when available: after
+        replace_service() the reference belongs to the old instance, and
+        releasing it must not decrement (or stop) the replacement.
+        """
         if name not in self:
             raise KeyError(f"Requested unknown service {name!r}")
 
         with self._lock:
-            svc = self.svcs[name]
+            current = self.svcs[name]
+            if svc is not None and svc is not current:
+                log.debug(f"ServiceManager: ignoring release of replaced {name!r}")
+                return
+            svc = current
 
-            assert self.refs[name]
+            if not self.refs[name]:
+                log.warning(f"ServiceManager: unbalanced release of {name!r}")
+                return
 
             self.refs[name] -= 1
 
@@ -613,7 +631,7 @@ class ServiceManager:
         try:
             yield svc
         finally:
-            self.put(name)
+            self.put(name, svc)
 
     @staticmethod
     def _enqueue_stream_item(q, data):

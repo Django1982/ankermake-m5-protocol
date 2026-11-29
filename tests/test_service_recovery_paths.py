@@ -118,7 +118,7 @@ def test_video_queue_worker_start_stop_and_handler(monkeypatch):
     old_svc = app.svc
     app.svc = SimpleNamespace(
         get=lambda name, ready=True: fake_pppp,
-        put=lambda name: puts.append(name),
+        put=lambda name, svc=None: puts.append(name),
     )
 
     class FakeXzyh:
