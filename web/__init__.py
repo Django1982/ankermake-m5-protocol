@@ -686,11 +686,31 @@ def _configure_proxy_and_cookies(flask_app, env):
 _configure_proxy_and_cookies(app, os.environ)
 app.config['SESSION_COOKIE_SAMESITE'] = 'Strict'
 app.config['SESSION_COOKIE_HTTPONLY'] = True
-# A logged-in browser stays logged in for a year (renewed on every request) unless
-# FLASK_PERMANENT_SESSION_LIFETIME (seconds) was given, which from_prefixed_env applied.
-if "FLASK_PERMANENT_SESSION_LIFETIME" not in os.environ:
+def _configure_session_lifetime(flask_app, env):
+    """A logged-in browser stays logged in for a year (renewed on every request) unless
+    FLASK_PERMANENT_SESSION_LIFETIME gives a positive number of seconds.
+
+    from_prefixed_env() kept an empty or non-numeric value as a string, and Flask then failed
+    on every request that set the session cookie; such values fall back to the default.
+    """
     from datetime import timedelta as _timedelta
-    app.config['PERMANENT_SESSION_LIFETIME'] = _timedelta(days=365)
+
+    lifetime = _timedelta(days=365)
+    raw = env.get("FLASK_PERMANENT_SESSION_LIFETIME")
+    if raw is not None:
+        try:
+            seconds = int(str(raw).strip())
+        except ValueError:
+            seconds = 0
+        if seconds > 0:
+            lifetime = _timedelta(seconds=seconds)
+        else:
+            log.warning("FLASK_PERMANENT_SESSION_LIFETIME must be a positive number of seconds; "
+                        "using 365 days")
+    flask_app.config['PERMANENT_SESSION_LIFETIME'] = lifetime
+
+
+_configure_session_lifetime(app, os.environ)
 
 
 def _mark_session_authenticated():

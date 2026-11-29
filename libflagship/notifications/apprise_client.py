@@ -299,6 +299,7 @@ class AppriseClient:
 
                     suffix = os.path.splitext(urlparse(item).path)[1]
                     temp_file = tempfile.NamedTemporaryFile(delete=False, suffix=suffix)
+                    temp_paths.append(temp_file.name)  # removed in finally, even if the download fails
                     written = 0
                     try:
                         for chunk in response.iter_content(chunk_size=8192):
@@ -311,11 +312,9 @@ class AppriseClient:
                         temp_file.close()
                         response.close()
                     if written > _ATTACHMENT_MAX_BYTES:
-                        os.remove(temp_file.name)
                         log.warning("Apprise attachment too large; skipped")
                         continue
 
-                    temp_paths.append(temp_file.name)
                     filename = _attachment_name_from_url(item)
                     fp = open(temp_file.name, "rb")
                     file_handles.append(fp)
