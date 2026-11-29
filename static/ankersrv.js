@@ -3654,6 +3654,15 @@ $(function () {
         statusEl.className = `text-${kind} small mt-2`;
     }
 
+    // Keep the Home tab's nozzle input limit in step with the server's ceiling for the
+    // active printer (M5C or All-Metal Hotend: 300 C, otherwise 260 C).
+    function applyNozzleMaxTemp(filamentService) {
+        const max = parseInt((filamentService || {}).nozzle_max_temp, 10);
+        if (max > 0) {
+            $("#set-nozzle-temp").attr("max", max);
+        }
+    }
+
     async function loadHotendSettings() {
         const checkboxEl = document.getElementById("printer-all-metal-hotend");
         if (!checkboxEl) {
@@ -3666,6 +3675,7 @@ $(function () {
                 throw new Error(data.error || `HTTP ${resp.status}`);
             }
             checkboxEl.checked = !!(data.filament_service || {}).all_metal_hotend;
+            applyNozzleMaxTemp(data.filament_service);
         } catch (err) {
             setHotendStatus(`Failed to load hotend setting: ${err.message || err}`, "danger");
         }
@@ -3690,6 +3700,7 @@ $(function () {
             if (checkboxEl) {
                 checkboxEl.checked = !!(data.filament_service || {}).all_metal_hotend;
             }
+            applyNozzleMaxTemp(data.filament_service);
             setHotendStatus("Hotend setting saved.", "success");
         } catch (err) {
             setHotendStatus(`Failed to save hotend setting: ${err.message || err}`, "danger");

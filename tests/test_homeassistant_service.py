@@ -461,3 +461,55 @@ def test_on_connect_replays_state_without_taking_lock(monkeypatch):
         worker.start()
         assert done.wait(2.0), "_publish_state() blocked on _lock"
     worker.join(2.0)
+
+
+def test_connect_replay_cannot_overwrite_newer_state(monkeypatch):
+    """The on-connect replay (paho thread) and a concurrent update_state() must not
+    leave an older snapshot as the last retained state (from ronschaeffer b9bc109)."""
+    import threading
+    import time as _time
+    import web.service.homeassistant as ha_module
+
+    svc = HomeAssistantService(FakeConfigManager(_service_config()), printer_sn="SN123", printer_name="Printer")
+    client = FakeMQTTClient()
+    svc._client = client
+    svc._connected = True
+    svc._state["mqtt_connected"] = False
+
+    real_dumps = ha_module.json.dumps
+    worker = {}
+
+    def slow_first_dumps(obj, *args, **kwargs):
+        out = real_dumps(obj, *args, **kwargs)
+        if "t" not in worker:
+            # Replay has snapshotted the old state; a worker updates meanwhile.
+            worker["t"] = threading.Thread(target=lambda: svc.update_state(mqtt_connected=True))
+            worker["t"].start()
+            _time.sleep(0.2)
+        return out
+
+    monkeypatch.setattr(ha_module.json, "dumps", slow_first_dumps)
+    svc._publish_state()  # the replay
+    worker["t"].join(timeout=5)
+
+    states = [json.loads(p) for t, p, *_ in client.published if t == "ankerctl/SN123/state"]
+    assert states[-1]["mqtt_connected"] is True
+
+
+def test_device_info_reports_the_printer_model():
+    """FEAT-08: the HA device registry said "M5" for every printer."""
+    m5 = HomeAssistantService(FakeConfigManager(_service_config(enabled=False)), printer_sn="SN1")
+    m5c = HomeAssistantService(
+        FakeConfigManager(_service_config(enabled=False)), printer_sn="SN2", printer_model="V8110"
+    )
+    assert m5._device_info()["model"] == "M5"
+    assert m5c._device_info()["model"] == "M5C"
+
+
+def test_printer_model_names():
+    import cli.model
+
+    assert cli.model.printer_model_name("V8111") == "M5"
+    assert cli.model.printer_model_name("V8110") == "M5C"
+    assert cli.model.printer_model_name("V9999") == "V9999"
+    assert cli.model.printer_model_name(None) == "M5"

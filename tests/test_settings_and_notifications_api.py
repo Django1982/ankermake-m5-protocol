@@ -582,3 +582,46 @@ def test_notifications_test_cleans_up_attachments_when_post_raises(monkeypatch):
 
     assert tested.status_code == 500
     assert cleaned == ["cleanup.jpg"]
+
+
+def test_nozzle_limit_follows_printer_model_and_all_metal_setting():
+    """FEAT-08: the Home tab capped every printer at 260 C ('M5C' in printer.model never matched
+    the V8110 hardware code) and ignored the All-Metal Hotend setting."""
+    import re
+
+    client = app.test_client()
+    cfg = _base_config()
+    cfg.printers.append(_printer(sn="SN2", name="Printer 2", model="V8110"))
+    old, old_svc, cfg, _mqtt = _install_app_state(cfg=cfg)
+    headers = {"X-Api-Key": "secret-key-123456"}
+
+    try:
+        m5_limit = web_module._hotend_nozzle_max_c(cfg, printer_index=0)
+        m5c_limit = web_module._hotend_nozzle_max_c(cfg, printer_index=1)
+        m5 = client.get("/api/settings/filament-service?printer_index=0", headers=headers)
+        m5c = client.get("/api/settings/filament-service?printer_index=1", headers=headers)
+        page_m5 = client.get("/", headers=headers)
+        updated = client.post(
+            "/api/settings/filament-service?printer_index=0",
+            json={"filament_service": {"all_metal_hotend": True}},
+            headers=headers,
+        )
+        page_all_metal = client.get("/", headers=headers)
+        app.config["printer_index"] = 1
+        page_m5c = client.get("/", headers=headers)
+    finally:
+        _restore_app_state(old, old_svc)
+
+    assert (m5_limit, m5c_limit) == (260, 300)
+    assert m5.get_json()["filament_service"]["nozzle_max_temp"] == 260
+    assert m5c.get_json()["filament_service"]["nozzle_max_temp"] == 300
+    assert updated.get_json()["filament_service"]["nozzle_max_temp"] == 300
+
+    def nozzle_max(page):
+        assert page.status_code == 200
+        tag = re.search(r'<input[^>]*id="set-nozzle-temp"[^>]*>', page.get_data(as_text=True))
+        return int(re.search(r'max="(\d+)"', tag.group(0)).group(1))
+
+    assert nozzle_max(page_m5) == 260
+    assert nozzle_max(page_all_metal) == 300
+    assert nozzle_max(page_m5c) == 300

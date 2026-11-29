@@ -15,6 +15,19 @@ HOTEND_STANDARD_NOZZLE_MAX_C = 260
 HOTEND_ALL_METAL_NOZZLE_MAX_C = 300
 HOTEND_BED_MAX_C = 100
 
+# Printer.model holds Anker's hardware code (the cloud's station_model), not the product name.
+PRINTER_MODEL_NAMES = {"V8111": "M5", "V8110": "M5C"}
+# Models whose stock hotend is all-metal, so they get the 300 C ceiling without the
+# per-printer All-Metal Hotend setting.
+ALL_METAL_HOTEND_MODELS = frozenset({"V8110"})
+
+
+def printer_model_name(model):
+    """Return the product name ("M5", "M5C") for a hardware code; unknown codes pass through."""
+    if not model:
+        return "M5"
+    return PRINTER_MODEL_NAMES.get(model, model)
+
 
 def default_apprise_config():
     return {

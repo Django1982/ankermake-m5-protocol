@@ -20,6 +20,8 @@ log = logging.getLogger("homeassistant")
 
 import paho.mqtt.client as paho_mqtt
 
+from cli.model import printer_model_name
+
 
 # ---------------------------------------------------------------------------
 # Default configuration
@@ -35,8 +37,9 @@ _AVAILABILITY_TIMEOUT = 60  # seconds between availability pings
 class HomeAssistantService:
     """Bridges ankerctl printer data to Home Assistant via MQTT Discovery."""
 
-    def __init__(self, config_manager, printer_sn=None, printer_name=None, printer_index=None):
+    def __init__(self, config_manager, printer_sn=None, printer_name=None, printer_index=None, printer_model=None):
         self._config_manager = config_manager
+        self._printer_model = printer_model
         self._printer_sn = printer_sn or "ankerctl"
         self._printer_name = printer_name or "AnkerMake M5"
         self._printer_index = 0 if printer_index is None else int(printer_index)
@@ -414,7 +417,7 @@ class HomeAssistantService:
             "identifiers": [self._node_id],
             "name": self._printer_name,
             "manufacturer": "AnkerMake",
-            "model": "M5",
+            "model": printer_model_name(self._printer_model),
             "sw_version": "ankerctl",
         }
 

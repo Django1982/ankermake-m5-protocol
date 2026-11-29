@@ -149,6 +149,7 @@ class MqttQueue(Service):
         # Home Assistant MQTT Discovery
         printer_sn = None
         printer_name = None
+        printer_model = None
         self._control_username = None
         self._control_user_id = None
         with app.config["config"].open() as cfg:
@@ -159,12 +160,14 @@ class MqttQueue(Service):
                 printer = cfg.printers[self.printer_index]
                 printer_sn = getattr(printer, "sn", None)
                 printer_name = getattr(printer, "name", None) or "AnkerMake M5"
+                printer_model = getattr(printer, "model", None)
         try:
             self._ha = HomeAssistantService(
                 app.config["config"],
                 printer_sn=printer_sn,
                 printer_name=printer_name,
                 printer_index=self.printer_index,
+                printer_model=printer_model,
             )
         except Exception as err:
             log.error(f"HomeAssistantService init failed, HA integration disabled: {err}", exc_info=True)
