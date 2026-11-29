@@ -786,9 +786,9 @@ class MqttQueue(Service):
             with self._stored_file_selection_cond:
                 baseline_seq = self._stored_file_preview_seq
 
-            self.client.command(self._build_stored_file_list_request_payload(file_path))
+            self._require_client().command(self._build_stored_file_list_request_payload(file_path))
             time.sleep(0.12)
-            self.client.command(self._build_stored_file_request_payload(file_path))
+            self._require_client().command(self._build_stored_file_request_payload(file_path))
 
             def preview_ready():
                 cached = self._stored_file_preview_cache.get(file_path) or {}
@@ -804,11 +804,11 @@ class MqttQueue(Service):
         nested_data = {"value": 0}
         if self._control_username:
             nested_data["userName"] = self._control_username
-        self.client.command({
+        self._require_client().command({
             "commandType": MqttMsgType.ZZ_MQTT_CMD_PRINT_CONTROL.value,
             "data": nested_data,
         })
-        self.client.command({
+        self._require_client().command({
             "commandType": MqttMsgType.ZZ_MQTT_CMD_PRINT_CONTROL.value,
             "value": 0,
         })
@@ -860,7 +860,7 @@ class MqttQueue(Service):
             payload["userName"] = display_name
         if self._control_user_id:
             payload["userId"] = self._control_user_id
-        self.client.command(payload)
+        self._require_client().command(payload)
 
     @staticmethod
     def _stored_file_start_timeout_sec(file_path):
@@ -1382,6 +1382,25 @@ class MqttQueue(Service):
             self._sync_timelapse_capture_pause()
             return
 
+    @staticmethod
+    def _first_present(payload, keys):
+        for key in keys:
+            value = payload.get(key)
+            if value is not None:
+                return value
+        return None
+
+    def _require_client(self):
+        """The live MQTT client; ConnectionError while (re)connecting.
+
+        worker_stop() deletes self.client, so a request thread that reaches a
+        command between reconnects must get a clean error, not AttributeError.
+        """
+        client = getattr(self, "client", None)
+        if client is None:
+            raise ConnectionError("MQTT client not connected")
+        return client
+
     def _forward_to_ha(self, payload):
         """Update cached MQTT state and forward relevant data to Home Assistant."""
         if not isinstance(payload, dict):
@@ -1435,8 +1454,11 @@ class MqttQueue(Service):
 
         # Layer info (command 1052 = 0x041c)
         elif command_type == MqttMsgType.ZZ_MQTT_CMD_MODEL_LAYER:
-            layer = payload.get("value") or payload.get("layer") or payload.get("currentLayer")
-            total_layers = payload.get("totalLayer") or payload.get("total")
+            # Layer 0 is a real value, so pick the first key that is present
+            # rather than the first truthy one. total_layer is the GCode-header
+            # override injected by worker_run() and takes precedence.
+            layer = self._first_present(payload, ("value", "layer", "currentLayer"))
+            total_layers = self._first_present(payload, ("total_layer", "totalLayer", "total"))
             if layer is not None:
                 layer_str = str(layer)
                 if total_layers is not None:
@@ -1463,13 +1485,13 @@ class MqttQueue(Service):
             if remaining is not None:
                 ha_updates["time_remaining"] = remaining
 
-            # Derive print status
+            # Derive print status. "complete" is deliberately not derived from
+            # progress here: the M5 reports 0 -> 100 during pre-print warm-up,
+            # and the finish handler in _handle_notification() publishes it.
             if self._state == PrintState.PAUSED:
                 ha_updates["print_status"] = "paused"
             elif self._state in (PrintState.PRE_PRINT, PrintState.PRINTING):
                 ha_updates["print_status"] = "printing"
-            elif progress is not None and progress >= 100 and self._state == PrintState.PRINTING:
-                ha_updates["print_status"] = "complete"
 
         if ha_updates and getattr(self._ha, "enabled", False):
             self._ha_update(**ha_updates)
@@ -2170,7 +2192,7 @@ class MqttQueue(Service):
                 "cmdLen": len(line),
             }
             log.debug("Sending GCode command: %s", line)
-            self.client.command(cmd)
+            self._require_client().command(cmd)
 
     def _is_duplicate_g28(self, line):
         parts = line.split()
@@ -2198,7 +2220,7 @@ class MqttQueue(Service):
 
         value = HOME_MOVE_ZERO_VALUE_BY_AXIS[axis]
         log.debug("Sending native home command axis=%s value=%s", axis, value)
-        self.client.command({
+        self._require_client().command({
             "commandType": MqttMsgType.ZZ_MQTT_CMD_MOVE_ZERO.value,
             "value": value,
         })
@@ -2215,10 +2237,10 @@ class MqttQueue(Service):
             self._last_selected_storage_file_path = None
             self._last_selected_storage_file_name = None
         log.debug("Refreshing stored file list context for: %s", file_path)
-        self.client.command(self._build_stored_file_list_request_payload(file_path))
+        self._require_client().command(self._build_stored_file_list_request_payload(file_path))
         time.sleep(0.12)
         log.debug("Selecting stored GCode file: %s", file_path)
-        self.client.command(self._build_stored_file_request_payload(file_path))
+        self._require_client().command(self._build_stored_file_request_payload(file_path))
 
         selection_ready = self._await_stored_file_selection(file_path)
         if selection_ready:
@@ -2282,9 +2304,9 @@ class MqttQueue(Service):
                     "value": candidate,
                 }
                 log.debug("Pre-start cancel attempt value=%s (nested + flat)", candidate)
-                self.client.command(nested_cmd)
+                self._require_client().command(nested_cmd)
                 time.sleep(0.12)
-                self.client.command(flat_cmd)
+                self._require_client().command(flat_cmd)
                 time.sleep(0.18)
         elif value in (2, 3, 4):
             nested_data = {"value": value}
@@ -2299,19 +2321,19 @@ class MqttQueue(Service):
                 "value": value,
             }
             log.debug("Print control attempt value=%s (nested + flat)", value)
-            self.client.command(nested_cmd)
+            self._require_client().command(nested_cmd)
             time.sleep(0.12)
-            self.client.command(flat_cmd)
+            self._require_client().command(flat_cmd)
         else:
             cmd = {
                 "commandType": MqttMsgType.ZZ_MQTT_CMD_PRINT_CONTROL.value,
                 "value": value,
             }
-            self.client.command(cmd)
+            self._require_client().command(cmd)
 
     def send_auto_leveling(self):
         cmd = {
             "commandType": MqttMsgType.ZZ_MQTT_CMD_AUTO_LEVELING.value,
             "value": 0
         }
-        self.client.command(cmd)
+        self._require_client().command(cmd)

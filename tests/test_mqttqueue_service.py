@@ -2495,3 +2495,54 @@ def test_mqtt_connected_follows_printer_messages_not_broker_connect():
 
     queue.worker_stop()
     assert ha_updates[-1] == {"mqtt_connected": False}
+
+
+# --- T-02.5-08 (BUG-22): Home Assistant forwarding logic ---------------------
+
+
+def _layer_updates(payload):
+    queue = _queue()
+    ha_updates.clear()
+    queue._forward_to_ha(payload)
+    return [u["print_layer"] for u in ha_updates if "print_layer" in u]
+
+
+def test_forward_to_ha_reports_layer_zero():
+    assert _layer_updates({"commandType": 1052, "value": 0, "totalLayer": 120}) == ["0/120"]
+
+
+def test_forward_to_ha_uses_injected_gcode_total_layer():
+    # worker_run() injects the GCode header count as snake_case total_layer.
+    assert _layer_updates({"commandType": 1052, "value": 5, "total_layer": 80}) == ["5/80"]
+    # It is an override: it wins over the printer's own count.
+    assert _layer_updates({"commandType": 1052, "value": 5, "totalLayer": 0, "total_layer": 80}) == ["5/80"]
+    assert _layer_updates({"commandType": 1052, "value": 5, "totalLayer": 90}) == ["5/90"]
+
+
+def test_forward_to_ha_never_publishes_complete_from_progress_alone():
+    """Completion is published by the finish handler, not by a progress packet.
+
+    The M5 reports progress 0 -> 100 during pre-print warm-up; treating that
+    as "complete" would fire Home Assistant automations before the print.
+    """
+    queue = _queue()
+    for state in (PrintState.PRE_PRINT, PrintState.PRINTING, PrintState.IDLE):
+        queue._state = state
+        ha_updates.clear()
+        queue._forward_to_ha({"commandType": 1001, "progress": 100})
+        assert all(u.get("print_status") != "complete" for u in ha_updates), state
+
+
+def test_commands_without_mqtt_client_raise_connection_error():
+    """A request racing a reconnect gets ConnectionError, not AttributeError."""
+    import pytest
+
+    queue = _queue()
+    queue._recent_g28 = {}
+    if hasattr(queue, "client"):
+        del queue.client
+
+    with pytest.raises(ConnectionError):
+        queue.send_gcode("M105")
+    with pytest.raises(ConnectionError):
+        queue.send_home("xy")
