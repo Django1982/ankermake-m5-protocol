@@ -343,6 +343,24 @@ def _ffmpeg_available():
     return _ffmpeg_path() is not None
 
 
+def _split_request_host(host):
+    """Split a Host header value into (host, port) for display.
+
+    An IPv6 literal keeps its brackets ("[::1]:4470" -> ("[::1]", "4470")),
+    so "host:port" rebuilt from the parts stays valid. The port defaults to
+    "80" when absent.
+    """
+    if host.startswith("["):
+        end = host.find("]")
+        if end != -1:
+            port = host[end + 1:]
+            return host[:end + 1], (port[1:] if port.startswith(":") and port[1:] else "80")
+    if ":" in host:
+        name, port = host.split(":", 1)
+        return name, port or "80"
+    return host, "80"
+
+
 SNAPSHOT_FRAME_WAIT_SEC = 3.0
 SNAPSHOT_FRAME_MAX_AGE_SEC = 2.0
 SNAPSHOT_FFMPEG_TIMEOUT_SEC = 30
@@ -2906,11 +2924,7 @@ def app_root():
             or (active_camera.get("external") or {}).get("configured")
         )
 
-        if ":" in request.host:
-            request_host, request_port = request.host.split(":", 1)
-        else:
-            request_host = request.host
-            request_port = "80"
+        request_host, request_port = _split_request_host(request.host)
 
         return render_template(
             "index.html",

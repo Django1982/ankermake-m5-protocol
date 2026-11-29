@@ -1026,3 +1026,22 @@ def test_mqtt_reconnect_endpoint_calls_reset_backoff():
         app.config["login"] = old_login
         app.config["api_key"] = old_api_key
         app.config["printer_index"] = old_printer_index
+
+
+@pytest.mark.parametrize(
+    ("host", "expected"),
+    [
+        ("printer.local:4470", ("printer.local", "4470")),
+        ("printer.local", ("printer.local", "80")),
+        ("192.168.1.20:4470", ("192.168.1.20", "4470")),
+        ("[::1]:4470", ("[::1]", "4470")),
+        ("[::1]", ("[::1]", "80")),
+        ("[fe80::1%25eth0]:4470", ("[fe80::1%25eth0]", "4470")),
+        ("[2001:db8::7]:", ("[2001:db8::7]", "80")),
+    ],
+)
+def test_split_request_host_handles_ipv6_literals(host, expected):
+    """FORK-13: "[::1]:4470".split(":", 1) gave host "[" and port ":1]:4470"."""
+    from web import _split_request_host
+
+    assert _split_request_host(host) == expected
