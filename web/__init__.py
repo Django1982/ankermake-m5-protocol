@@ -671,6 +671,7 @@ def _configure_proxy_and_cookies(flask_app, env):
     "True" and stored strings).
     """
     trust_proxy = bool(_env_bool(env, "ANKERCTL_TRUST_PROXY"))
+    flask_app.config["TRUST_PROXY"] = trust_proxy
     if trust_proxy:
         from werkzeug.middleware.proxy_fix import ProxyFix
 
@@ -6450,25 +6451,63 @@ _KEY_FAILURES = {}
 _KEY_FAILURES_LOCK = threading.Lock()
 
 
-def _key_failure_times(now):
-    times = _KEY_FAILURES.get(request.remote_addr or "?", [])
+_SHARED_PEER_WARNED = []
+
+
+def _key_failure_client():
+    """The client the lockout applies to, or None if clients cannot be told apart.
+
+    Behind a reverse proxy that ankerctl does not trust (ANKERCTL_TRUST_PROXY unset), every
+    request comes from the proxy's loopback address, so locking that address would lock out
+    every client at once. Keys have a minimum length that makes guessing impractical anyway,
+    so in that case nobody is locked out and the operator is told how to fix it.
+    """
+    addr = request.remote_addr or "?"
+    proxied = bool(request.headers.get("X-Forwarded-For"))
+    if proxied and addr in ("127.0.0.1", "::1") and not app.config.get("TRUST_PROXY"):
+        if not _SHARED_PEER_WARNED:
+            _SHARED_PEER_WARNED.append(True)
+            log.warning(
+                "Requests arrive through a reverse proxy that is not trusted, so the API-key "
+                "lockout cannot tell clients apart and is off. Set ANKERCTL_TRUST_PROXY=true "
+                "when ankerctl is reachable only through that proxy."
+            )
+        return None
+    return addr
+
+
+def _key_lockout_response():
+    resp = jsonify({"error": "Too many failed API key attempts; try again in a minute."})
+    resp.status_code = 429
+    resp.headers["Retry-After"] = str(int(_KEY_FAILURE_WINDOW))
+    return resp
+
+
+def _key_failure_times(client, now):
+    times = _KEY_FAILURES.get(client, [])
     return [t for t in times if now - t < _KEY_FAILURE_WINDOW]
 
 
 def _key_attempts_blocked():
+    client = _key_failure_client()
+    if client is None:
+        return False
     now = time.monotonic()
     with _KEY_FAILURES_LOCK:
-        recent = _key_failure_times(now)
-        _KEY_FAILURES[request.remote_addr or "?"] = recent
+        recent = _key_failure_times(client, now)
+        _KEY_FAILURES[client] = recent
         return len(recent) >= _KEY_FAILURE_LIMIT
 
 
 def _record_key_failure():
+    client = _key_failure_client()
+    if client is None:
+        return
     now = time.monotonic()
     with _KEY_FAILURES_LOCK:
-        recent = _key_failure_times(now)
+        recent = _key_failure_times(client, now)
         recent.append(now)
-        _KEY_FAILURES[request.remote_addr or "?"] = recent
+        _KEY_FAILURES[client] = recent
         if len(_KEY_FAILURES) > 4096:  # bound memory under address churn
             _KEY_FAILURES.pop(next(iter(_KEY_FAILURES)))
 
@@ -6510,8 +6549,8 @@ def _check_request_origin():
         return jsonify({"error": "Cross-origin request refused"}), 403
     if is_ws:
         offered_key = request.headers.get("X-Api-Key") or request.args.get("apikey")
-        if offered_key and _key_attempts_blocked():
-            return jsonify({"error": "Too many failed API key attempts; try again later."}), 429
+        if offered_key and not _session_is_authenticated() and _key_attempts_blocked():
+            return _key_lockout_response()
         if not _ws_request_authorized():
             # Before flask_sock completes the 101 upgrade, not after it. Wrong keys count
             # toward the same lockout as HTTP requests.
@@ -6550,8 +6589,8 @@ def _check_api_key():
     # handshakes never follow redirects, so /ws/* must be exempt too.
     url_key = request.args.get("apikey")
     header_key = request.headers.get("X-Api-Key")
-    if (url_key or header_key) and _key_attempts_blocked():
-        return jsonify({"error": "Too many failed API key attempts; try again later."}), 429
+    if (url_key or header_key) and not _session_is_authenticated() and _key_attempts_blocked():
+        return _key_lockout_response()
     if url_key and secrets.compare_digest(url_key, api_key):
         if request.path.startswith("/api/") or request.path == "/video" or request.path.startswith("/ws/"):
             # Authorizes this request only: a key in an API URL never mints a year-long

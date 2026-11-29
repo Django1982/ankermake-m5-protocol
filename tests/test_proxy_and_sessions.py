@@ -68,3 +68,31 @@ def test_wrong_keys_are_throttled_per_client(secured):
     # Another client is unaffected.
     other = {"REMOTE_ADDR": "203.0.113.8"}
     assert secured.get("/api/printers", headers={"X-Api-Key": API_KEY}, environ_base=other).status_code != 429
+
+
+def test_signed_in_browser_is_never_locked_out(secured):
+    env = {"REMOTE_ADDR": "203.0.113.20"}
+    secured.get(f"/?apikey={API_KEY}", environ_base=env)  # browser sign-in
+    for _ in range(web._KEY_FAILURE_LIMIT + 2):
+        secured.get("/api/printers", headers={"X-Api-Key": "wrong"}, environ_base=env)
+    assert secured.get("/api/printers", environ_base=env).status_code != 429
+    assert secured.get("/api/printers", headers={"X-Api-Key": "stale"}, environ_base=env).status_code != 429
+
+
+def test_untrusted_proxy_does_not_lock_out_every_client(secured, monkeypatch):
+    monkeypatch.setitem(app.config, "TRUST_PROXY", False)
+    env = {"REMOTE_ADDR": "127.0.0.1"}
+    xff = {"X-Forwarded-For": "198.51.100.4"}
+    for _ in range(web._KEY_FAILURE_LIMIT + 2):
+        secured.get("/api/printers", headers={**xff, "X-Api-Key": "wrong"}, environ_base=env)
+    ok = secured.get("/api/printers", headers={"X-Forwarded-For": "198.51.100.5", "X-Api-Key": API_KEY},
+                     environ_base=env)
+    assert ok.status_code != 429
+
+
+def test_lockout_says_when_to_retry(secured):
+    env = {"REMOTE_ADDR": "203.0.113.21"}
+    for _ in range(web._KEY_FAILURE_LIMIT):
+        secured.get("/api/printers", headers={"X-Api-Key": "wrong"}, environ_base=env)
+    resp = secured.get("/api/printers", headers={"X-Api-Key": "wrong"}, environ_base=env)
+    assert resp.status_code == 429 and resp.headers["Retry-After"] == str(int(web._KEY_FAILURE_WINDOW))
