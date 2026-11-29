@@ -117,3 +117,25 @@ def test_manual_snapshot_timestamp_is_offset_aware():
 
     src = inspect.getsource(web.app_api_snapshot)
     assert "taken_at = datetime.now().astimezone()" in src
+
+
+def test_reconnect_does_not_start_a_second_registration(monkeypatch):
+    svc = _ha()
+    release = threading.Event()
+    calls = []
+
+    def slow_register():
+        calls.append(1)
+        release.wait(5)
+
+    monkeypatch.setattr(svc, "_register_ha_mjpeg_camera", slow_register)
+    monkeypatch.setattr(svc, "_unregister_ha_mjpeg_camera", lambda: None)
+    client = FakeMQTTClient()
+    svc._client = client
+    svc._on_connect(client, None, None, 0)
+    first = svc._camera_register_thread
+    svc._on_connect(client, None, None, 0)  # broker reconnect while registering
+    assert svc._camera_register_thread is first
+    release.set()
+    svc.stop()
+    assert calls == [1] and not first.is_alive()

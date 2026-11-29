@@ -317,6 +317,11 @@ class HomeAssistantService:
         with self._lock:
             if self._client is not client:
                 return  # stopped meanwhile: stop() would never unregister what this creates
+            previous = self._camera_register_thread
+            if previous is not None and previous.is_alive():
+                # A reconnect while registration is still running: that one registers (it
+                # reuses an existing entry), and stop() waits for exactly one thread.
+                return
             self._camera_register_thread = register
         register.start()
 
