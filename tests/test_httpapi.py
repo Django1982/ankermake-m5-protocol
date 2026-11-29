@@ -384,7 +384,8 @@ class TestEdgeCases:
         api = AnkerHTTPApi(region="eu", auth_token="token")
         api.scope = "/test"
 
-        with pytest.raises(ValueError):
+        # Surfaces as the API's own error type, which login callers handle.
+        with pytest.raises(APIError, match="non-JSON"):
             api._get("/endpoint")
 
     @patch('requests.get')

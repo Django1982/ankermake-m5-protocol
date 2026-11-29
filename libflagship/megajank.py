@@ -33,6 +33,8 @@ def mqtt_aes_decrypt(cmsg, key, iv=b"3DPrintAnkerMake"):
 # mqtt checksum handling
 
 def mqtt_checksum_remove(payload):
+    if not payload:
+        raise ValueError("MQTT message is empty (no checksum byte)")
     if xor_bytes(payload) != 0:
         raise ValueError(f"MQTT checksum mismatch in message ({len(payload)} bytes)")
     return payload[:-1]
@@ -262,6 +264,8 @@ def _lookup(hash, b):
 def simple_decrypt(seed, input):
     hash = simple_hash(seed)
     output = [0] * len(input)
+    if not input:
+        return b""
 
     output[0] = input[0] ^ _lookup(hash, 0)
     for i in range(1, len(input)):
@@ -273,6 +277,8 @@ def simple_decrypt(seed, input):
 def simple_encrypt(seed, input):
     hash = simple_hash(seed)
     output = [0] * len(input)
+    if not input:
+        return b""
 
     output[0] = input[0] ^ _lookup(hash, 0)
     for i in range(1, len(input)):
