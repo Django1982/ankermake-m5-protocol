@@ -4746,9 +4746,16 @@ def app_api_camera_stream():
     return response
 
 
+def _truthy_query_flag(value):
+    return str(value or "").strip().lower() in ("1", "true", "yes", "on")
+
+
 @app.get("/api/snapshot")
 def app_api_snapshot():
-    """Capture a JPEG snapshot from the camera and return it as a file download."""
+    """Capture a JPEG snapshot from the camera and return it.
+
+    With ``?save=1`` the snapshot is also archived into the Snapshots gallery.
+    """
     import subprocess
     from datetime import datetime
     from flask import after_this_request, send_file
@@ -4789,6 +4796,12 @@ def app_api_snapshot():
         except OSError:
             pass
         return response
+
+    # Archiving into the Snapshots gallery is opt-in (?save=1, the UI button).
+    # Home Assistant polls this URL as a camera still image; a plain GET must
+    # not write to disk or count against snapshot retention.
+    if not _truthy_query_flag(request.args.get("save")):
+        return send_file(temp_path, mimetype="image/jpeg", as_attachment=False)
 
     taken_at = datetime.now()
     with borrow_mqtt(printer_index) as mqtt:

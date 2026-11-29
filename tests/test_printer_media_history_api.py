@@ -1476,7 +1476,7 @@ def test_snapshot_route_saves_manual_snapshot_into_timelapse_gallery(monkeypatch
     )
 
     try:
-        response = client.get("/api/snapshot", headers={"X-Api-Key": API_KEY})
+        response = client.get("/api/snapshot?save=1", headers={"X-Api-Key": API_KEY})
     finally:
         _restore_app_state(old_values, old_svc)
 
@@ -1591,3 +1591,45 @@ def test_snapshot_route_removes_temp_file_when_archiving_raises(monkeypatch, tmp
 
     assert response.status_code == 500
     assert temp_paths and not any(path.exists() for path in temp_paths)
+
+
+def test_snapshot_route_does_not_archive_without_save_flag(monkeypatch):
+    """A plain GET (Home Assistant polling) must not write to disk (OPS-07)."""
+    cfg = _base_config()
+    cfg.camera = {
+        "per_printer": {
+            "SN1": {
+                "source": "external",
+                "external": {
+                    "name": "Workbench Cam",
+                    "snapshot_url": "http://cam.local/snapshot.jpg",
+                    "stream_url": "",
+                    "refresh_sec": 2,
+                },
+            }
+        }
+    }
+    saved = []
+    timelapse = SimpleNamespace(
+        save_manual_snapshot=lambda path, camera_settings=None, taken_at=None: saved.append(path)
+    )
+    mqtt = SimpleNamespace(timelapse=timelapse)
+    client = app.test_client()
+    old_values, old_svc = _install_app_state(config=cfg, mqtt=mqtt, video_supported=False, videoqueue=None)
+
+    monkeypatch.setattr("web._ffmpeg_path", lambda: "/usr/bin/ffmpeg")
+    monkeypatch.setattr(
+        "web.camera.capture_camera_snapshot_to_file",
+        lambda camera_settings, ffmpeg_path, output_path, **kwargs: Path(output_path).write_bytes(b"jpeg"),
+    )
+
+    try:
+        plain = client.get("/api/snapshot", headers={"X-Api-Key": API_KEY})
+        explicit_off = client.get("/api/snapshot?save=0", headers={"X-Api-Key": API_KEY})
+    finally:
+        _restore_app_state(old_values, old_svc)
+
+    assert plain.status_code == 200
+    assert plain.mimetype == "image/jpeg"
+    assert explicit_off.status_code == 200
+    assert saved == []

@@ -1173,25 +1173,29 @@ class TimelapseService:
             log.warning(f"Timelapse: could not archive snapshots: {err}")
             return False
 
-    def _prune_old_snapshot_collections(self):
-        """Remove oldest archived snapshot collections if over max count."""
+    def _prune_old_snapshot_collections(self, *, manual=False):
+        """Remove the oldest snapshot collections of one kind if over max count.
+
+        Manual snapshots and archived print frame collections are counted
+        separately, so taking snapshots can never evict a print's frames.
+        """
         if self._max_videos <= 0:
             return
         with self._prune_lock:
             try:
                 base = self._snapshot_archive_base()
-                collections = sorted(
-                    (
-                        os.path.join(base, name)
-                        for name in os.listdir(base)
-                        if os.path.isdir(os.path.join(base, name))
-                        and self._media_name_belongs_to_this_printer(
-                            name,
-                            self._read_meta(os.path.join(base, name)),
-                        )
-                    ),
-                    key=os.path.getmtime,
-                )
+                candidates = []
+                for name in os.listdir(base):
+                    path = os.path.join(base, name)
+                    if not os.path.isdir(path):
+                        continue
+                    meta = self._read_meta(path)
+                    if not self._media_name_belongs_to_this_printer(name, meta):
+                        continue
+                    is_manual = isinstance(meta, dict) and meta.get("status") == "manual"
+                    if is_manual == manual:
+                        candidates.append(path)
+                collections = sorted(candidates, key=os.path.getmtime)
                 while len(collections) > self._max_videos:
                     oldest = collections.pop(0)
                     shutil.rmtree(oldest, ignore_errors=True)
@@ -1224,7 +1228,7 @@ class TimelapseService:
                 status="manual",
                 source_label=source_label,
             )
-            self._prune_old_snapshot_collections()
+            self._prune_old_snapshot_collections(manual=True)
             log.info(f"Timelapse: saved manual snapshot ({source_label}) as {collection_id}")
             return {
                 "collection_id": collection_id,

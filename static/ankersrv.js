@@ -3371,7 +3371,7 @@ $(function () {
         const btn = $(this);
         btn.prop("disabled", true);
         try {
-            const resp = await fetch(`/api/snapshot?printer_index=${encodeURIComponent(getActivePrinterIndex())}`);
+            const resp = await fetch(`/api/snapshot?printer_index=${encodeURIComponent(getActivePrinterIndex())}&save=1`);
             if (!resp.ok) {
                 const data = await resp.json().catch(() => ({}));
                 const msg = data.error || `HTTP ${resp.status}`;
