@@ -335,3 +335,138 @@ def test_pppp_remote_close_log_is_rate_limited(monkeypatch):
     assert len(warnings) == 2
     assert warnings[0].startswith("PPPP: received CLOSE from remote peer")
     assert warnings[1].endswith("(seen 3 times)")
+
+
+# --- T-02.5-10: optional dedicated local port range for PPPP sockets --------
+
+
+class _RangeSocket:
+    """Fake UDP socket; ports in ``in_use`` (shared) behave as taken."""
+
+    def __init__(self, in_use):
+        self.in_use = in_use
+        self.bound = None
+        self.closed = False
+
+    def setsockopt(self, level, optname, value):
+        pass
+
+    def bind(self, addr):
+        import errno
+
+        port = addr[1]
+        if port != 0 and port in self.in_use:
+            raise OSError(errno.EADDRINUSE, "Address already in use")
+        self.in_use.add(port)
+        self.bound = addr
+
+    def close(self):
+        self.closed = True
+
+
+def _install_range_sockets(monkeypatch, in_use):
+    created = []
+    monkeypatch.setattr(
+        "libflagship.ppppapi.socket.socket",
+        lambda family, kind: created.append(_RangeSocket(in_use)) or created[-1],
+    )
+    return created
+
+
+def test_pppp_default_binds_os_assigned_port(monkeypatch):
+    monkeypatch.delenv("PPPP_LOCAL_PORT_RANGE", raising=False)
+    created = _install_range_sockets(monkeypatch, set())
+
+    AnkerPPPPBaseApi.open_lan(duid=None, host="127.0.0.1")
+
+    assert created[0].bound == ("", 0)
+
+
+def test_pppp_sessions_get_distinct_ports_inside_the_range(monkeypatch):
+    monkeypatch.setenv("PPPP_LOCAL_PORT_RANGE", "32109-32112")
+    in_use = {32110}  # taken by something else
+    created = _install_range_sockets(monkeypatch, in_use)
+
+    AnkerPPPPBaseApi.open_lan(duid=None, host="127.0.0.1")
+    AnkerPPPPBaseApi.open_broadcast()
+    AnkerPPPPBaseApi.open_lan(duid=None, host="127.0.0.1")
+
+    ports = [sock.bound[1] for sock in created]
+    assert ports == [32109, 32111, 32112]
+
+
+def test_pppp_exhausted_range_raises_a_clear_error_and_closes_the_socket(monkeypatch):
+    monkeypatch.setenv("PPPP_LOCAL_PORT_RANGE", "32109-32110")
+    created = _install_range_sockets(monkeypatch, {32109, 32110})
+
+    with pytest.raises(RuntimeError, match="PPPP_LOCAL_PORT_RANGE"):
+        AnkerPPPPBaseApi.open_lan(duid=None, host="127.0.0.1")
+
+    assert created[0].closed is True
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "32109",
+        "32109-",
+        "abc-def",
+        "32140-32109",
+        "0-100",
+        "1000-2000",
+        "65000-70000",
+        "32100-32120",  # contains the printer's LAN port 32108
+        " 32109 - 32140 x",
+        "+32109-32140",
+    ],
+)
+def test_pppp_local_port_range_is_validated_strictly(monkeypatch, value):
+    monkeypatch.setenv("PPPP_LOCAL_PORT_RANGE", value)
+    created = _install_range_sockets(monkeypatch, set())
+
+    with pytest.raises(ValueError, match="PPPP_LOCAL_PORT_RANGE"):
+        AnkerPPPPBaseApi.open_lan(duid=None, host="127.0.0.1")
+
+    assert created[0].closed is True
+
+
+def test_pppp_local_port_range_accepts_blank_and_surrounding_space(monkeypatch):
+    from libflagship.ppppapi import parse_pppp_local_port_range
+
+    assert parse_pppp_local_port_range(None) is None
+    assert parse_pppp_local_port_range("  ") is None
+    assert parse_pppp_local_port_range(" 32109-32140 ") == (32109, 32140)
+    assert parse_pppp_local_port_range("40000-40000") == (40000, 40000)
+
+
+def test_pppp_explicit_local_port_ignores_the_range(monkeypatch):
+    from libflagship.ppppapi import _configure_udp_socket
+
+    monkeypatch.setenv("PPPP_LOCAL_PORT_RANGE", "32109-32112")
+    sock = _RangeSocket(set())
+
+    _configure_udp_socket(sock, local_port=40001)
+
+    assert sock.bound == ("", 40001)
+
+
+def test_pppp_range_sessions_are_distinct_with_real_sockets(monkeypatch):
+    """Two real loopback sockets in a range never share a port."""
+    probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    probe.bind(("", 0))
+    base = probe.getsockname()[1]
+    probe.close()
+    if not 1024 <= base <= 65500 or base <= PPPP_LAN_PORT <= base + 20:
+        pytest.skip("ephemeral port unsuitable for a range test")
+    monkeypatch.setenv("PPPP_LOCAL_PORT_RANGE", f"{base}-{base + 20}")
+
+    apis = []
+    try:
+        apis = [AnkerPPPPBaseApi.open_lan(duid=None, host="127.0.0.1") for _ in range(2)]
+        ports = [api.sock.getsockname()[1] for api in apis]
+    finally:
+        for api in apis:
+            api.sock.close()
+
+    assert len(set(ports)) == 2
+    assert all(base <= port <= base + 20 for port in ports)

@@ -25,6 +25,56 @@ PPPP_SOCKET_SNDBUF = 256 * 1024
 _REMOTE_CLOSE_LOG_COOLDOWN = 10.0
 
 
+PPPP_LOCAL_PORT_RANGE_ENV = "PPPP_LOCAL_PORT_RANGE"
+
+
+def parse_pppp_local_port_range(value):
+    """Parse a ``"LOW-HIGH"`` local port range; blank or None means unset.
+
+    Raises ValueError unless both bounds are plain decimal ports with
+    1024 <= LOW <= HIGH <= 65535 and the range leaves out the printer's
+    LAN port (PPPP_LAN_PORT), which is shared by every printer on the LAN.
+    """
+    if value is None:
+        return None
+    text = str(value).strip()
+    if not text:
+        return None
+    parts = text.split("-")
+    if len(parts) != 2 or not all(part.isascii() and part.isdigit() and len(part) <= 5 for part in parts):
+        raise ValueError(
+            f"{PPPP_LOCAL_PORT_RANGE_ENV} must be LOW-HIGH, e.g. 32109-32140 (got {value!r})"
+        )
+    low, high = int(parts[0]), int(parts[1])
+    if not 1024 <= low <= high <= 65535:
+        raise ValueError(
+            f"{PPPP_LOCAL_PORT_RANGE_ENV} needs 1024 <= LOW <= HIGH <= 65535 (got {value!r})"
+        )
+    if low <= PPPP_LAN_PORT <= high:
+        raise ValueError(
+            f"{PPPP_LOCAL_PORT_RANGE_ENV} must not include the printer LAN port "
+            f"{PPPP_LAN_PORT} (got {value!r})"
+        )
+    return low, high
+
+
+def _bind_in_range(sock, port_range):
+    import errno
+
+    low, high = port_range
+    for port in range(low, high + 1):
+        try:
+            sock.bind(('', port))
+            return
+        except OSError as e:
+            if e.errno != errno.EADDRINUSE:
+                raise
+    raise RuntimeError(
+        f"No free UDP port left in {PPPP_LOCAL_PORT_RANGE_ENV}={low}-{high}: "
+        f"all {high - low + 1} ports are in use; widen the range"
+    )
+
+
 def _configure_udp_socket(sock, *, broadcast=False, local_port=None):
     for opt_name, value in (
         ("SO_RCVBUF", PPPP_SOCKET_RCVBUF),
@@ -43,6 +93,20 @@ def _configure_udp_socket(sock, *, broadcast=False, local_port=None):
             sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
         except OSError:
             pass
+
+    if local_port == 0:
+        # Every LAN session/probe asks for its own OS-assigned port. With
+        # PPPP_LOCAL_PORT_RANGE set, take the first free port of that range
+        # instead (so a firewall can allow just the range); bind() refuses a
+        # port that is taken, so concurrent sessions still never share one.
+        try:
+            port_range = parse_pppp_local_port_range(os.environ.get(PPPP_LOCAL_PORT_RANGE_ENV))
+            if port_range is not None:
+                _bind_in_range(sock, port_range)
+                return sock
+        except BaseException:
+            sock.close()
+            raise
 
     if local_port is not None:
         try:
