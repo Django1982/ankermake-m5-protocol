@@ -275,31 +275,64 @@ def _line_offset(locator, errors="surrogateescape"):
     return block_offset + len(text[:char].encode("utf-8", errors))
 
 
+_M73_START_PATTERN = re.compile(r"M73\s+P0\s+R(\d+)\b")  # stripped, upper-cased line
+
+
 def _find_time_patch(lines):
-    """Return ``(byte_offset, marker)`` for the ``;TIME:`` insertion, or ``None``.
+    """Return ``(byte_offset, marker)`` for the metadata insertion, or ``None``.
 
     ``lines`` yields ``(locator, line)`` from ``_iter_gcode_lines(..., "surrogateescape")``.
     Mirrors the original rules: stop as soon as an
     existing ``;TIME:`` line is seen (nothing to do), remember the first ``G28`` line and the
-    first slicer time estimate, and stop once both are known.
+    first slicer time estimate, and stop once both are known.  Without an estimate comment,
+    the first ``M73 P0 R<minutes>`` (remaining time at 0 %) supplies the time instead.  The
+    header (leading comment and blank lines, as in ``extract_layer_count``) may also give
+    ``; total layer number: N``; ``;LAYER_COUNT:N`` is then added unless a ``;LAYER_COUNT:``
+    line already appears before the first ``G28``.
     """
     g28_offset = None
     seconds = None
+    m73_seconds = None
+    in_header = True
+    layers = None
+    has_layer_count = False
     for locator, line in lines:
         stripped = line.strip().upper()
         if stripped.startswith(";TIME:"):
             return None
-        if g28_offset is None and stripped.startswith("G28"):
-            g28_offset = _line_offset(locator)
+        if g28_offset is None:
+            if stripped.startswith(";LAYER_COUNT:"):
+                has_layer_count = True
+            if in_header and stripped and not stripped.startswith(";"):
+                in_header = False
+            if in_header and layers is None:
+                m = _LAYER_COUNT_PATTERNS[1].match(line.strip())
+                if m and int(m.group(1)) > 0:
+                    layers = int(m.group(1))
+            if stripped.startswith("G28"):
+                g28_offset = _line_offset(locator)
         if seconds is None:
             m = _TIME_PATTERN.search(line)
             if m:
                 seconds = _parse_time_seconds(m.group(1))
+        if m73_seconds is None and stripped.startswith("M73"):
+            m = _M73_START_PATTERN.match(stripped)
+            if m and int(m.group(1)) > 0:
+                m73_seconds = int(m.group(1)) * 60
         if g28_offset is not None and seconds is not None:
             break
-    if g28_offset is None or seconds is None:
+    if seconds is None:
+        seconds = m73_seconds
+    if has_layer_count:
+        layers = None
+    if g28_offset is None or (seconds is None and layers is None):
         return None
-    return g28_offset, f";TIME:{seconds}\n".encode("utf-8")
+    marker = ""
+    if seconds is not None:
+        marker += f";TIME:{seconds}\n"
+    if layers is not None:
+        marker += f";LAYER_COUNT:{layers}\n"
+    return g28_offset, marker.encode("utf-8")
 
 
 def patch_gcode_time(data: bytes) -> bytes:
@@ -308,8 +341,11 @@ def patch_gcode_time(data: bytes) -> bytes:
     Parses the estimated print time from OrcaSlicer / PrusaSlicer comments
     ('; estimated printing time = 4h 44m 44s') and injects the AnkerMake
     compatible ;TIME: marker so the printer can display the remaining time.
-    Returns ``data`` itself if the marker already exists or no parseable time
-    comment is found.  Every other byte is preserved exactly (the file is no
+    Falls back to ``M73 P0 R<minutes>`` when there is no estimate comment, and
+    adds ``;LAYER_COUNT:<n>`` from a header ``; total layer number: <n>`` when
+    no ``;LAYER_COUNT:`` line precedes the first G28 (see ``_find_time_patch``).
+    Returns ``data`` itself if a ``;TIME:`` marker already exists or there is
+    nothing to add.  Every other byte is preserved exactly (the file is no
     longer decoded and re-encoded as a whole, which replaced invalid UTF-8).
     """
     try:
@@ -320,7 +356,7 @@ def patch_gcode_time(data: bytes) -> bytes:
         return data
     offset, marker = patch
     view = memoryview(data)
-    log.debug(f"patch_gcode_time: inserted {marker.decode().strip()} at byte {offset}")
+    log.debug(f"patch_gcode_time: inserted {' '.join(marker.decode().split())} at byte {offset}")
     return b"".join((view[:offset], marker, view[offset:]))
 
 
