@@ -70,3 +70,20 @@ def test_mqtt_pack_rejects_unsupported_format():
 
     with pytest.raises(ValueError, match="unsupported mqtt message format"):
         msg.pack(KEY)
+
+
+def test_make_mqtt_pkt_passes_packet_type_and_number_through():
+    """FORK-08: make_mqtt_pkt() accepted packet_type/packet_num but hardcoded them."""
+    from libflagship.mqttapi import AnkerMQTTBaseClient
+
+    default = AnkerMQTTBaseClient.make_mqtt_pkt("guid", b"{}")
+    assert default.packet_type == MqttPktType.Single
+    assert default.packet_num == 0
+
+    msg = AnkerMQTTBaseClient.make_mqtt_pkt("guid", b"{}", packet_type=MqttPktType.MultiBegin, packet_num=7)
+    assert msg.packet_type == MqttPktType.MultiBegin
+    assert msg.packet_num == 7
+
+    parsed, _ = MqttMsg.parse(msg.pack(KEY), KEY)
+    assert parsed.packet_type == MqttPktType.MultiBegin
+    assert parsed.packet_num == 7
