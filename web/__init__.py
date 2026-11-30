@@ -3340,6 +3340,17 @@ def _config_import_status_message(action: str, source: str):
     return prefix + "."
 
 
+def _mint_session_for_browser():
+    """Sign the browser in after a setup action, but never for API-key clients (SEC-10).
+
+    A request that carried the key itself (X-Api-Key header or ?apikey=) authorises that
+    request only; only a browser session (or an install without any key) gets a session.
+    """
+    if request.headers.get("X-Api-Key") or request.args.get("apikey"):
+        return
+    _mark_session_authenticated()
+
+
 @app.post("/api/ankerctl/config/upload")
 def app_api_ankerctl_config_upload():
     """
@@ -3359,7 +3370,7 @@ def app_api_ankerctl_config_upload():
 
     try:
         web.config.config_import(file, app.config["config"])
-        _mark_session_authenticated()
+        _mint_session_for_browser()
         _queue_post_reload_flash(_config_import_status_message("imported", "selected login file"), "success")
         return web.util.flash_redirect(_reload_url())
     except web.config.ConfigImportError as err:
@@ -3386,7 +3397,7 @@ def app_api_ankerctl_config_import_slicer():
     try:
         with open(login_path, "rb") as fh:
             web.config.config_import(SimpleNamespace(stream=fh), app.config["config"])
-        _mark_session_authenticated()
+        _mint_session_for_browser()
         _queue_post_reload_flash(_config_import_status_message("imported", "open eufyMake Studio"), "success")
         return web.util.flash_redirect(_reload_url())
     except web.config.ConfigImportError as err:
@@ -3428,7 +3439,7 @@ def app_api_ankerctl_config_login():
             form_data.get('login_captcha_text', ''),
             app.config["config"],
         )
-        _mark_session_authenticated()
+        _mint_session_for_browser()
         _queue_post_reload_flash(_config_import_status_message("fetched", "AnkerMake server"), "success")
         return jsonify({"redirect": _reload_url()})
     except web.config.ConfigImportError as err:

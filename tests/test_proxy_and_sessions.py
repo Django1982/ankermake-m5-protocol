@@ -96,3 +96,16 @@ def test_lockout_says_when_to_retry(secured):
         secured.get("/api/printers", headers={"X-Api-Key": "wrong"}, environ_base=env)
     resp = secured.get("/api/printers", headers={"X-Api-Key": "wrong"}, environ_base=env)
     assert resp.status_code == 429 and resp.headers["Retry-After"] == str(int(web._KEY_FAILURE_WINDOW))
+
+
+def test_setup_import_with_header_key_mints_no_session(secured, monkeypatch, tmp_path):
+    """Setup endpoints sign a browser in after an import, never a client that sent the key."""
+    import io
+
+    monkeypatch.setattr(web.config, "config_import", lambda *a, **k: None)
+    data = {"login_file": (io.BytesIO(b"{}"), "login.json")}
+    resp = secured.post("/api/ankerctl/config/upload", data=data, headers={"X-Api-Key": API_KEY},
+                        content_type="multipart/form-data")
+    assert resp.status_code < 500
+    with secured.session_transaction() as sess:
+        assert not sess.get("authenticated")
