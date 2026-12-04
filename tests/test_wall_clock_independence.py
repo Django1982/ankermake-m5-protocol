@@ -89,7 +89,7 @@ def test_history_duration_is_never_negative_after_a_backward_clock_step(tmp_path
 
     history = PrintHistory(db_path=str(tmp_path / "history.db"))
     history.record_start("cube.gcode", task_id="t1")
-    with history._connect() as conn:
+    with history._lock, history._connect() as conn:
         # Started "in the future": the wall clock stepped back after start.
         conn.execute("UPDATE print_history SET started_at='2999-01-01T00:00:00'")
     history.record_finish("cube.gcode", task_id="t1")
@@ -105,7 +105,7 @@ def test_history_tolerates_offset_aware_started_at(tmp_path):
 
     history = PrintHistory(db_path=str(tmp_path / "history.db"))
     history.record_start("cube.gcode", task_id="t1")
-    with history._connect() as conn:
+    with history._lock, history._connect() as conn:
         conn.execute("UPDATE print_history SET started_at='2020-01-01T00:00:00Z'")
     history.record_fail("cube.gcode", reason="test", task_id="t1")
 

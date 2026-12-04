@@ -9,6 +9,7 @@ corruption is quarantined to ``<name>.corrupt-<timestamp>`` (with its WAL/SHM) b
 fresh database is created.
 """
 
+import contextlib
 import sqlite3
 import threading
 
@@ -31,20 +32,30 @@ TRANSIENT_ERRORS = [
 
 
 def _populate(make, path):
+    """Create a store with a canary row and return (store class, file bytes).
+
+    Every connection is closed before the bytes are read: ``with sqlite3.connect()``
+    only commits, and the WAL is checkpointed into the main file when the last
+    connection closes, so reading earlier gives a stale snapshot (seen on 3.10).
+    """
     store = make(path)
     store.close()
-    with sqlite3.connect(path) as conn:
-        conn.execute("CREATE TABLE IF NOT EXISTS canary (v TEXT)")
-        conn.execute("INSERT INTO canary VALUES ('keep me')")
-    return path.read_bytes()
+    with contextlib.closing(sqlite3.connect(path)) as conn:
+        with conn:
+            conn.execute("CREATE TABLE IF NOT EXISTS canary (v TEXT)")
+            conn.execute("INSERT INTO canary VALUES ('keep me')")
+    store = make(path)
+    cls = type(store)
+    store.close()
+    return cls, path.read_bytes()
 
 
 @pytest.mark.parametrize("make, name", STORES)
 @pytest.mark.parametrize("error", TRANSIENT_ERRORS, ids=lambda e: str(e).replace(" ", "-"))
 def test_transient_error_leaves_database_intact(tmp_path, monkeypatch, make, name, error):
     path = tmp_path / name
-    before = _populate(make, path)
-    cls = type(make(path))
+    cls, before = _populate(make, path)
+    assert b"keep me" in before
 
     def failing_open(self):
         raise error

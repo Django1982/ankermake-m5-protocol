@@ -201,7 +201,7 @@ def test_prune_never_deletes_active_entry_past_retention(tmp_path):
 
     active_id = history.record_start("long-print.gcode", task_id="t-long")
     old_started = (datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(days=5)).isoformat()
-    with history._connect() as conn:
+    with history._lock, history._connect() as conn:
         conn.execute("UPDATE print_history SET started_at=? WHERE id=?", (old_started, active_id))
 
     history._prune()
@@ -216,7 +216,7 @@ def test_prune_via_other_printer_does_not_delete_active_entry(tmp_path):
 
     active_id = history_a.record_start("long-print.gcode", task_id="a-task")
     old_started = (datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(days=5)).isoformat()
-    with history_a._connect() as conn:
+    with history_a._lock, history_a._connect() as conn:
         conn.execute("UPDATE print_history SET started_at=? WHERE id=?", (old_started, active_id))
 
     history_b.record_start("other.gcode", task_id="b-task")
@@ -232,7 +232,7 @@ def test_prune_max_entries_preserves_active_entry(tmp_path):
     history = PrintHistory(db_path=tmp_path / "history.db", max_entries=2)
 
     active_id = history.record_start("active.gcode", task_id="t-active")
-    with history._connect() as conn:
+    with history._lock, history._connect() as conn:
         for i in range(3):
             conn.execute(
                 "INSERT INTO print_history (filename, status, started_at) VALUES (?, 'finished', ?)",
@@ -326,7 +326,7 @@ def test_history_entry_can_fallback_to_archive_from_same_task_id(tmp_path):
 
     started_at = datetime.now(timezone.utc).replace(tzinfo=None).isoformat()
     finished_at = started_at
-    with history._connect() as conn:
+    with history._lock, history._connect() as conn:
         cursor = conn.execute(
             "INSERT INTO print_history "
             "(filename, status, started_at, finished_at, duration_sec, progress, task_id) "
