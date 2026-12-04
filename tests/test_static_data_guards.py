@@ -72,3 +72,10 @@ console.log(JSON.stringify(cases.map(([r, d]) => httpErrorMessage(r, d))));
         "HTTP 404",
         "HTTP 400",
     ]
+
+
+def test_autolevel_progress_label_is_english():
+    """The auto-leveling progress label was left in German ("Punkt")."""
+    js = _ankersrv_js()
+    assert "Punkt" not in js
+    assert "Auto-Leveling… Point ${escapeHtml(point)} / ${total}" in js
