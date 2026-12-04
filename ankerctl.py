@@ -593,6 +593,8 @@ def config_decode(env, fd, show_secrets):
 
     if fd is None:
         fd = _find_login_file()
+        if fd is None:
+            raise SystemExit(1)  # _find_login_file() already logged why
 
     log.info("Loading file..")
 
@@ -619,6 +621,8 @@ def config_import(env, fd):
 
     if fd is None:
         fd = _find_login_file()
+        if fd is None:
+            raise SystemExit(1)  # _find_login_file() already logged why
 
     log.info("Loading cache..")
 
@@ -673,6 +677,7 @@ def config_login(env, country, email, password):
     login = None
     tries = 3
     captcha = {"id": None, "answer": None}
+    last_error = None
     while not login and tries > 0:
         tries -= 1
         try:
@@ -686,6 +691,8 @@ def config_login(env, country, email, password):
             )
             break
         except libflagship.httpapi.APIError as E:
+            # Python unbinds E when the except block ends; keep the message.
+            last_error = E
             if E.json and "data" in E.json:
                 data = E.json["data"]
                 if "captcha_id" in data:
@@ -702,7 +709,7 @@ def config_login(env, country, email, password):
                 log.critical("Cannot open webbrowser for displaying captcha, aborting.")
                 tries = 0
         else:
-            log.critical(f"Unknown login error: {E}")
+            log.critical(f"Unknown login error: {last_error}")
             tries = 0
 
     if login:

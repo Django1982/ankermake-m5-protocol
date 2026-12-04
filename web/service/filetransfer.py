@@ -19,6 +19,24 @@ from libflagship.notifications.events import EVENT_GCODE_UPLOADED
 from ..notifications import AppriseNotifier, format_bytes
 
 
+# How long to wait for the PPPP thread before closing its socket anyway.
+_PPPP_STOP_TIMEOUT = 5.0
+
+
+def _close_pppp_api(api):
+    """Stop the PPPP thread (bounded) and release its UDP socket."""
+    try:
+        if not api.stop(timeout=_PPPP_STOP_TIMEOUT):
+            log.warning("PPPP upload thread did not stop in time; closing its socket")
+    finally:
+        sock = getattr(api, "sock", None)
+        if sock is not None:
+            try:
+                sock.close()
+            except OSError as exc:
+                log.debug(f"PPPP socket close failed: {exc}")
+
+
 class FileTransferService(Service):
 
     REPLY_TIMEOUT = 10.0
@@ -34,6 +52,18 @@ class FileTransferService(Service):
 
     def worker_init(self):
         self._notifier = AppriseNotifier(app.config["config"])
+        self._notifiers = {}
+
+    def _notifier_for(self, printer_index):
+        """Notifier using the given printer's notification settings."""
+        if printer_index is None:
+            return self._notifier
+        notifiers = self.__dict__.setdefault("_notifiers", {})
+        notifier = notifiers.get(printer_index)
+        if notifier is None:
+            notifier = AppriseNotifier(app.config["config"], printer_index=printer_index)
+            notifiers[printer_index] = notifier
+        return notifier
 
     def worker_run(self, timeout):
         self.idle(timeout=timeout)
@@ -45,7 +75,15 @@ class FileTransferService(Service):
             log.warning(f"Upload progress notify failed: {e}")
 
     def send_file(self, fd, user_name, rate_limit_mbps=None, start_print=True, printer_index=None):
-        raw = fd.read()
+        # Werkzeug spools large uploads to a temporary file.  Read it once, straight into a
+        # buffer of the final size with the ;TIME: marker already spliced in, instead of
+        # holding the raw upload and a patched copy at the same time (send_bytes' own
+        # patch_gcode_time then finds the marker and returns the buffer unchanged).
+        stream = getattr(fd, "stream", None)
+        if stream is not None and all(hasattr(stream, name) for name in ("seek", "read", "readline")):
+            raw = cli.util.read_upload(stream)
+        else:
+            raw = fd.read()
         return self.send_bytes(
             raw,
             fd.filename,
@@ -182,15 +220,19 @@ class FileTransferService(Service):
                     "sent": fui.size,
                     "start_print": start_print_flag,
                 })
-                self._notify_apprise_upload(upload_name, fui.size, start_print)
             finally:
-                api.stop()
+                _close_pppp_api(api)
+        # Outside reserve_session(): the Apprise POST can take seconds and
+        # must not keep video and timelapse off the printer meanwhile.
+        self._notify_apprise_upload(
+            upload_name, fui.size, start_print, printer_index=effective_printer_index
+        )
 
-    def _notify_apprise_upload(self, filename, size_bytes, start_print):
+    def _notify_apprise_upload(self, filename, size_bytes, start_print, printer_index=None):
         payload = {
             "filename": filename,
             "size": format_bytes(size_bytes),
             "size_bytes": size_bytes,
             "start_print": bool(start_print),
         }
-        self._notifier.send(EVENT_GCODE_UPLOADED, payload=payload)
+        self._notifier_for(printer_index).send(EVENT_GCODE_UPLOADED, payload=payload)

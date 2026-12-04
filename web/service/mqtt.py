@@ -149,6 +149,7 @@ class MqttQueue(Service):
         # Home Assistant MQTT Discovery
         printer_sn = None
         printer_name = None
+        printer_model = None
         self._control_username = None
         self._control_user_id = None
         with app.config["config"].open() as cfg:
@@ -159,12 +160,14 @@ class MqttQueue(Service):
                 printer = cfg.printers[self.printer_index]
                 printer_sn = getattr(printer, "sn", None)
                 printer_name = getattr(printer, "name", None) or "AnkerMake M5"
+                printer_model = getattr(printer, "model", None)
         try:
             self._ha = HomeAssistantService(
                 app.config["config"],
                 printer_sn=printer_sn,
                 printer_name=printer_name,
                 printer_index=self.printer_index,
+                printer_model=printer_model,
             )
         except Exception as err:
             log.error(f"HomeAssistantService init failed, HA integration disabled: {err}", exc_info=True)
@@ -247,7 +250,8 @@ class MqttQueue(Service):
             # reconnect fails, Service.run() can go Starting -> Stopped on a
             # stop() during the retry holdoff without calling worker_stop(),
             # so tear the bridge down here (a no-op if it isn't running).
-            self._ha.stop()
+            if self._ha is not None:
+                self._ha.stop()
             raise
         # A reconnect is a connection-layer event, not the end of a print: the
         # printer's own state (task_id, filename, progress) self-heals from the
@@ -255,7 +259,8 @@ class MqttQueue(Service):
         # to re-derive from (it's a one-shot value pushed from the GCode header
         # at upload time), so it must not be wiped here or it is lost for good.
         self._reset_print_state_for_reconnect()
-        self._ha.start()
+        if self._ha is not None:
+            self._ha.start()
         # Set True on the first message from the printer (worker_run), not on
         # broker connect: the broker accepts us even when the printer is off.
         self._printer_talking = False
@@ -312,13 +317,19 @@ class MqttQueue(Service):
         if not hasattr(self, "_print_state_event"):
             self._print_state_event = threading.Event()
 
+    def _ha_update(self, **kwargs):
+        """Forward state to Home Assistant; a no-op when HA init failed."""
+        ha = getattr(self, "_ha", None)
+        if ha is not None:
+            ha.update_state(**kwargs)
+
     def _record_failure(self, payload, progress, reason):
         """Record a print failure: history, timelapse, HA state, and notification event."""
         self._remember_recent_completion()
         self._history.record_fail(filename=self._last_filename, reason=reason, task_id=self._last_task_id)
         if self._timelapse:
             self._timelapse.fail_capture()
-        self._ha.update_state(print_status="failed")
+        self._ha_update(print_status="failed")
         self._send_event(
             EVENT_PRINT_FAILED,
             self._build_payload(payload, progress, failure_reason=reason),
@@ -375,7 +386,7 @@ class MqttQueue(Service):
 
         self._state = PrintState.PRINTING
         self._pause_reason = None
-        self._ha.update_state(print_status="printing")
+        self._ha_update(print_status="printing")
         self._sync_timelapse_capture_pause()
         return True
 
@@ -432,7 +443,7 @@ class MqttQueue(Service):
             else:
                 log.info("Print started, history deferred (no filename yet)")
 
-        self._ha.update_state(print_status="printing")
+        self._ha_update(print_status="printing")
         self._send_event(EVENT_PRINT_STARTED, self._build_payload(payload, progress))
 
         return True
@@ -778,9 +789,9 @@ class MqttQueue(Service):
             with self._stored_file_selection_cond:
                 baseline_seq = self._stored_file_preview_seq
 
-            self.client.command(self._build_stored_file_list_request_payload(file_path))
+            self._require_client().command(self._build_stored_file_list_request_payload(file_path))
             time.sleep(0.12)
-            self.client.command(self._build_stored_file_request_payload(file_path))
+            self._require_client().command(self._build_stored_file_request_payload(file_path))
 
             def preview_ready():
                 cached = self._stored_file_preview_cache.get(file_path) or {}
@@ -796,11 +807,11 @@ class MqttQueue(Service):
         nested_data = {"value": 0}
         if self._control_username:
             nested_data["userName"] = self._control_username
-        self.client.command({
+        self._require_client().command({
             "commandType": MqttMsgType.ZZ_MQTT_CMD_PRINT_CONTROL.value,
             "data": nested_data,
         })
-        self.client.command({
+        self._require_client().command({
             "commandType": MqttMsgType.ZZ_MQTT_CMD_PRINT_CONTROL.value,
             "value": 0,
         })
@@ -852,7 +863,7 @@ class MqttQueue(Service):
             payload["userName"] = display_name
         if self._control_user_id:
             payload["userId"] = self._control_user_id
-        self.client.command(payload)
+        self._require_client().command(payload)
 
     @staticmethod
     def _stored_file_start_timeout_sec(file_path):
@@ -1017,12 +1028,20 @@ class MqttQueue(Service):
             self._send_status_query()
             self._last_query = now
 
-        for msg, body in self.client.fetch(timeout=timeout):
+        try:
+            messages = self.client.fetch(timeout=timeout)
+        except ConnectionError as err:
+            # Broker closed the connection: reconnect now instead of spinning
+            # until the no-message timeout notices.
+            log.warning("MQTT: %s — reconnecting", err)
+            raise ServiceRestartSignal(f"MQTT connection lost: {err}", delay=1.0) from err
+
+        for msg, body in messages:
             self._last_message_time = time.time()
             self._silent_reconnect_count = 0
             if not getattr(self, "_printer_talking", False):
                 self._printer_talking = True
-                self._ha.update_state(mqtt_connected=True)
+                self._ha_update(mqtt_connected=True)
             log.debug(f"TOPIC [{msg.topic}]")
             log.debug(enhex(msg.payload[:]))
             if body and getattr(self, "_debug_log_payloads", False):
@@ -1047,7 +1066,7 @@ class MqttQueue(Service):
         if getattr(self, "_timelapse", None):
             self._timelapse.handle_mqtt_service_stopped()
         self._printer_talking = False
-        self._ha.update_state(mqtt_connected=False)
+        self._ha_update(mqtt_connected=False)
         # A silent-printer watchdog restart is a printer-link event, not a
         # shutdown: keep the HA bridge connected and its availability "online"
         # so HA entities don't flap to "unavailable" every holdoff cycle and
@@ -1056,9 +1075,13 @@ class MqttQueue(Service):
         # already connected). A real stop (wanted=False) still tears it down.
         keep_ha = getattr(self, "_watchdog_restart", False) and getattr(self, "wanted", False)
         self._watchdog_restart = False
-        if not keep_ha:
+        if not keep_ha and getattr(self, "_ha", None) is not None:
             self._ha.stop()
         if hasattr(self, "client"):
+            try:
+                self.client.disconnect()
+            except Exception as exc:
+                log.debug(f"MQTT disconnect failed: {exc}")
             del self.client
 
     def _send_status_query(self):
@@ -1362,6 +1385,25 @@ class MqttQueue(Service):
             self._sync_timelapse_capture_pause()
             return
 
+    @staticmethod
+    def _first_present(payload, keys):
+        for key in keys:
+            value = payload.get(key)
+            if value is not None:
+                return value
+        return None
+
+    def _require_client(self):
+        """The live MQTT client; ConnectionError while (re)connecting.
+
+        worker_stop() deletes self.client, so a request thread that reaches a
+        command between reconnects must get a clean error, not AttributeError.
+        """
+        client = getattr(self, "client", None)
+        if client is None:
+            raise ConnectionError("MQTT client not connected")
+        return client
+
     def _forward_to_ha(self, payload):
         """Update cached MQTT state and forward relevant data to Home Assistant."""
         if not isinstance(payload, dict):
@@ -1415,8 +1457,11 @@ class MqttQueue(Service):
 
         # Layer info (command 1052 = 0x041c)
         elif command_type == MqttMsgType.ZZ_MQTT_CMD_MODEL_LAYER:
-            layer = payload.get("value") or payload.get("layer") or payload.get("currentLayer")
-            total_layers = payload.get("totalLayer") or payload.get("total")
+            # Layer 0 is a real value, so pick the first key that is present
+            # rather than the first truthy one. total_layer is the GCode-header
+            # override injected by worker_run() and takes precedence.
+            layer = self._first_present(payload, ("value", "layer", "currentLayer"))
+            total_layers = self._first_present(payload, ("total_layer", "totalLayer", "total"))
             if layer is not None:
                 layer_str = str(layer)
                 if total_layers is not None:
@@ -1443,16 +1488,16 @@ class MqttQueue(Service):
             if remaining is not None:
                 ha_updates["time_remaining"] = remaining
 
-            # Derive print status
+            # Derive print status. "complete" is deliberately not derived from
+            # progress here: the M5 reports 0 -> 100 during pre-print warm-up,
+            # and the finish handler in _handle_notification() publishes it.
             if self._state == PrintState.PAUSED:
                 ha_updates["print_status"] = "paused"
             elif self._state in (PrintState.PRE_PRINT, PrintState.PRINTING):
                 ha_updates["print_status"] = "printing"
-            elif progress is not None and progress >= 100 and self._state == PrintState.PRINTING:
-                ha_updates["print_status"] = "complete"
 
-        if ha_updates and self._ha.enabled:
-            self._ha.update_state(**ha_updates)
+        if ha_updates and getattr(self._ha, "enabled", False):
+            self._ha_update(**ha_updates)
 
     def _handle_notification(self, payload):
         if not isinstance(payload, dict):
@@ -1547,7 +1592,7 @@ class MqttQueue(Service):
                 if getattr(self, "_filament_issue", None) == "runout":
                     self._pause_reason = "filament_runout"
                 self._sync_timelapse_capture_pause()
-                self._ha.update_state(print_status="paused")
+                self._ha_update(print_status="paused")
                 log.info("Print paused (ct 1000 value=2)")
             elif value == 3 and self._state == PrintState.PAUSED:
                 if self._transition_from_paused_to_printing():
@@ -1566,7 +1611,7 @@ class MqttQueue(Service):
                         self._history.record_finish(filename=self._last_filename, task_id=self._last_task_id)
                         if self._timelapse:
                             self._timelapse.finish_capture(final=True)
-                        self._ha.update_state(print_status="complete", print_progress=100)
+                        self._ha_update(print_status="complete", print_progress=100)
                         self._send_event(
                             EVENT_PRINT_FINISHED,
                             self._build_payload(payload, 100),
@@ -1711,7 +1756,7 @@ class MqttQueue(Service):
                 self._history.record_finish(filename=self._last_filename, task_id=self._last_task_id)
                 if self._timelapse:
                     self._timelapse.finish_capture(final=True)
-                self._ha.update_state(print_status="complete", print_progress=100)
+                self._ha_update(print_status="complete", print_progress=100)
                 self._reset_print_state()
                 return
 
@@ -1755,7 +1800,7 @@ class MqttQueue(Service):
         self._history.record_finish(filename=self._last_filename, task_id=self._last_task_id)
         if self._timelapse:
             self._timelapse.finish_capture(final=True)
-        self._ha.update_state(print_status="complete", print_progress=100)
+        self._ha_update(print_status="complete", print_progress=100)
         self._reset_print_state()
 
     def _check_pending_progress_completion(self, now=None):
@@ -1841,19 +1886,52 @@ class MqttQueue(Service):
 
     def _notification_worker(self):
         while True:
-            event, payload, include_image, preview_url = self._notification_queue.get()
+            item = self._notification_queue.get()
+            if item is None:  # shutdown sentinel from _release_worker_resources()
+                self._notification_queue.task_done()
+                return
+            event, payload, include_image, preview_url = item
+            cleanup_paths = []
             try:
                 attachments = None
-                cleanup_paths = []
                 if include_image and self._notifier.is_event_enabled(event):
                     attachments, cleanup_paths = self._notifier.build_attachments(preview_url=preview_url)
                 self._notifier.send(event, payload=payload, attachments=attachments)
-                if cleanup_paths:
-                    self._notifier.cleanup_attachments(cleanup_paths)
             except Exception:
                 log.exception(f"{self.name}: failed to dispatch notification for event {event!r}")
             finally:
+                if cleanup_paths:
+                    try:
+                        self._notifier.cleanup_attachments(cleanup_paths)
+                    except Exception:
+                        log.exception(f"{self.name}: failed to clean up notification attachments")
                 self._notification_queue.task_done()
+
+    def run(self):
+        try:
+            super().run()
+        finally:
+            self._release_worker_resources()
+
+    def _release_worker_resources(self):
+        """Release what worker_init() created, once the service thread exits
+        (shutdown or replace_service()); worker_stop() runs on every restart
+        and must keep these alive."""
+        timelapse = getattr(self, "_timelapse", None)
+        if timelapse is not None and hasattr(timelapse, "shutdown"):
+            try:
+                timelapse.shutdown()
+            except Exception:
+                log.exception(f"{self.name}: timelapse shutdown failed")
+        history = getattr(self, "_history", None)
+        if history is not None:
+            try:
+                history.close()
+            except Exception:
+                log.exception(f"{self.name}: closing print history failed")
+        notification_queue = getattr(self, "_notification_queue", None)
+        if notification_queue is not None:
+            notification_queue.put(None)
 
     def set_debug_logging(self, enabled):
         self._debug_log_payloads = enabled
@@ -2117,7 +2195,7 @@ class MqttQueue(Service):
                 "cmdLen": len(line),
             }
             log.debug("Sending GCode command: %s", line)
-            self.client.command(cmd)
+            self._require_client().command(cmd)
 
     def _is_duplicate_g28(self, line):
         parts = line.split()
@@ -2145,7 +2223,7 @@ class MqttQueue(Service):
 
         value = HOME_MOVE_ZERO_VALUE_BY_AXIS[axis]
         log.debug("Sending native home command axis=%s value=%s", axis, value)
-        self.client.command({
+        self._require_client().command({
             "commandType": MqttMsgType.ZZ_MQTT_CMD_MOVE_ZERO.value,
             "value": value,
         })
@@ -2162,10 +2240,10 @@ class MqttQueue(Service):
             self._last_selected_storage_file_path = None
             self._last_selected_storage_file_name = None
         log.debug("Refreshing stored file list context for: %s", file_path)
-        self.client.command(self._build_stored_file_list_request_payload(file_path))
+        self._require_client().command(self._build_stored_file_list_request_payload(file_path))
         time.sleep(0.12)
         log.debug("Selecting stored GCode file: %s", file_path)
-        self.client.command(self._build_stored_file_request_payload(file_path))
+        self._require_client().command(self._build_stored_file_request_payload(file_path))
 
         selection_ready = self._await_stored_file_selection(file_path)
         if selection_ready:
@@ -2229,9 +2307,9 @@ class MqttQueue(Service):
                     "value": candidate,
                 }
                 log.debug("Pre-start cancel attempt value=%s (nested + flat)", candidate)
-                self.client.command(nested_cmd)
+                self._require_client().command(nested_cmd)
                 time.sleep(0.12)
-                self.client.command(flat_cmd)
+                self._require_client().command(flat_cmd)
                 time.sleep(0.18)
         elif value in (2, 3, 4):
             nested_data = {"value": value}
@@ -2246,19 +2324,19 @@ class MqttQueue(Service):
                 "value": value,
             }
             log.debug("Print control attempt value=%s (nested + flat)", value)
-            self.client.command(nested_cmd)
+            self._require_client().command(nested_cmd)
             time.sleep(0.12)
-            self.client.command(flat_cmd)
+            self._require_client().command(flat_cmd)
         else:
             cmd = {
                 "commandType": MqttMsgType.ZZ_MQTT_CMD_PRINT_CONTROL.value,
                 "value": value,
             }
-            self.client.command(cmd)
+            self._require_client().command(cmd)
 
     def send_auto_leveling(self):
         cmd = {
             "commandType": MqttMsgType.ZZ_MQTT_CMD_AUTO_LEVELING.value,
             "value": 0
         }
-        self.client.command(cmd)
+        self._require_client().command(cmd)

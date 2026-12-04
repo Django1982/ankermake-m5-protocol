@@ -433,6 +433,7 @@ def test_pppp_probe_helper_and_state_websocket_emit_status(monkeypatch):
     )
     monkeypatch.setattr("web.service.pppp.probe_pppp", lambda config, idx: True)
     monkeypatch.setattr("web.time.time", lambda: 100.0)
+    monkeypatch.setattr("web.time.monotonic", lambda: 100.0)
 
     try:
         web_module._maybe_start_pppp_probe("test")
@@ -501,6 +502,7 @@ def test_pppp_state_websocket_marks_stale_probe_success_dormant_without_reprobe(
         web_module.app.svc = services
         monkeypatch.setattr("web._maybe_start_pppp_probe", record_probe)
         monkeypatch.setattr("web.time.time", lambda: 120.0)
+        monkeypatch.setattr("web.time.monotonic", lambda: 120.0)
         monkeypatch.setattr("web.time.sleep", lambda seconds: None)
         _ws_handler(web_module, "pppp_state")(sock)
     finally:

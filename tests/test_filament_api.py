@@ -3,6 +3,8 @@ from contextlib import contextmanager
 from datetime import datetime
 from types import SimpleNamespace
 
+import pytest
+
 from cli.model import Account, Config, Printer
 import web as web_module
 from web import app
@@ -809,3 +811,215 @@ def test_legacy_swap_worker_unexpected_error_sets_error_phase_and_cools_nozzle(t
     assert swap["phase"] == "error"
     assert "mqtt object is malformed" in swap["error"]
     assert "M104 S0" in sent
+
+
+# --- T-02.5-01 (BUG-12): every swap-worker exit path cools the nozzle ------
+
+
+def _legacy_swap_harness(tmp_path, monkeypatch, sent):
+    """Install a legacy-swap app state with every wait helper stubbed out.
+
+    Returns (client, restore, background_calls, waits) where ``waits`` is a
+    dict whose "nozzle" entry may be replaced to inject a failure.
+    """
+    mqtt = SimpleNamespace(
+        is_printing=False,
+        nozzle_temp=25,
+        send_gcode=lambda gcode: sent.append(gcode),
+        send_home=lambda axis: None,
+    )
+    client = app.test_client()
+    saved = _install_state(tmp_path, mqtt)
+    app.config["config"].cfg.filament_service["allow_legacy_swap"] = True
+    background_calls = []
+    waits = {"nozzle": lambda mqtt, target_temp_c, should_continue=None, tolerance_c=5: target_temp_c}
+
+    def fake_start_background(target, token, printer_index):
+        background_calls.append((target, token))
+        return SimpleNamespace()
+
+    monkeypatch.setattr(web_module, "_filament_swap_start_background", fake_start_background)
+    monkeypatch.setattr(web_module, "_wait_for_filament_swap_home", lambda should_continue=None, pause_s=None: None)
+    monkeypatch.setattr(web_module, "_wait_for_filament_swap_motion", lambda *a, **k: None)
+    monkeypatch.setattr(web_module, "_wait_for_filament_swap_z_lift", lambda *a, **k: None)
+    monkeypatch.setattr(web_module, "_wait_for_filament_swap_delay", lambda *a, **k: None)
+    monkeypatch.setattr(
+        web_module,
+        "_wait_for_filament_service_nozzle_target",
+        lambda mqtt, target_temp_c, should_continue=None: target_temp_c,
+    )
+    monkeypatch.setattr(
+        web_module,
+        "_wait_for_filament_service_nozzle",
+        lambda *a, **k: waits["nozzle"](*a, **k),
+    )
+
+    def restore():
+        _restore_state(*saved)
+
+    return client, restore, background_calls, waits
+
+
+def _start_legacy_swap(client):
+    unload = app.filaments.create({"name": "PLA Exit", "nozzle_temp_other_layer": 220})
+    load = app.filaments.create({"name": "PETG Exit", "nozzle_temp_other_layer": 240})
+    return client.post(
+        "/api/filaments/service/swap/start",
+        json={"unload_profile_id": unload["id"], "load_profile_id": load["id"]},
+        headers={"X-Api-Key": API_KEY},
+    )
+
+
+def _swap_phase(client):
+    state = client.get("/api/filaments/service/swap", headers={"X-Api-Key": API_KEY})
+    swap = state.get_json()["swap"]
+    return None if swap is None else swap["phase"]
+
+
+
+@pytest.mark.parametrize("exc_type", [TimeoutError, RuntimeError, ConnectionError])
+def test_legacy_swap_unload_failure_cools_nozzle(tmp_path, monkeypatch, exc_type):
+    sent = []
+    client, restore, background_calls, waits = _legacy_swap_harness(tmp_path, monkeypatch, sent)
+
+    def failing_wait(*args, **kwargs):
+        raise exc_type("nozzle did not reach temperature")
+
+    waits["nozzle"] = failing_wait
+    try:
+        started = _start_legacy_swap(client)
+        target, token = background_calls[0]
+        target(token)
+        phase = _swap_phase(client)
+    finally:
+        restore()
+
+    assert started.status_code == 200
+    assert phase == "error"
+    assert sent[0].startswith("M104 S1")
+    assert sent[-1] == "M104 S0"
+
+
+@pytest.mark.parametrize("exc_type", [TimeoutError, RuntimeError, ConnectionError])
+def test_legacy_swap_load_failure_cools_nozzle(tmp_path, monkeypatch, exc_type):
+    sent = []
+    client, restore, background_calls, waits = _legacy_swap_harness(tmp_path, monkeypatch, sent)
+    try:
+        _start_legacy_swap(client)
+        unload_target, token = background_calls[0]
+        unload_target(token)
+        assert _swap_phase(client) == "await_manual_swap"
+        confirmed = client.post(
+            "/api/filaments/service/swap/confirm",
+            headers={"X-Api-Key": API_KEY},
+        )
+        load_target, load_token = background_calls[1]
+
+        def failing_wait(*args, **kwargs):
+            raise exc_type("heating timed out")
+
+        waits["nozzle"] = failing_wait
+        sent.clear()
+        load_target(load_token)
+        phase = _swap_phase(client)
+    finally:
+        restore()
+
+    assert confirmed.status_code == 200
+    assert phase == "error"
+    assert sent[0] == "M104 S240"
+    assert sent[-1] == "M104 S0"
+
+
+def test_legacy_swap_worker_cancelled_mid_stage_cools_nozzle_last(tmp_path, monkeypatch):
+    """A worker that notices cancellation must leave the heater off.
+
+    The cancel route sends M104 S0 after a bounded join; a worker that was
+    still inside a heat command could otherwise re-heat the nozzle after it.
+    """
+    sent = []
+    client, restore, background_calls, waits = _legacy_swap_harness(tmp_path, monkeypatch, sent)
+
+    def cancel_during_wait(mqtt, target_temp_c, should_continue=None, tolerance_c=5):
+        # The user cancels while the worker is waiting for heat.
+        web_module._filament_swap_state_clear(printer_index=0)
+        assert should_continue is not None and not should_continue()
+        raise web_module._FilamentSwapCancelled()
+
+    waits["nozzle"] = cancel_during_wait
+    try:
+        _start_legacy_swap(client)
+        target, token = background_calls[0]
+        target(token)
+        phase = _swap_phase(client)
+    finally:
+        restore()
+
+    assert phase is None
+    assert sent[-1] == "M104 S0"
+
+
+def test_legacy_swap_unload_success_keeps_heat_for_manual_swap(tmp_path, monkeypatch):
+    """The successful unload hands over to the manual swap step still hot."""
+    sent = []
+    client, restore, background_calls, waits = _legacy_swap_harness(tmp_path, monkeypatch, sent)
+    try:
+        _start_legacy_swap(client)
+        target, token = background_calls[0]
+        target(token)
+        phase = _swap_phase(client)
+    finally:
+        restore()
+
+    assert phase == "await_manual_swap"
+    assert "M104 S0" not in sent
+
+
+def test_legacy_swap_confirm_cannot_spawn_two_load_workers(tmp_path, monkeypatch):
+    """Two concurrent confirms must start exactly one load worker."""
+    sent = []
+    client, restore, background_calls, waits = _legacy_swap_harness(tmp_path, monkeypatch, sent)
+    barrier = threading.Barrier(2, timeout=5)
+    real_get = web_module._filament_swap_state_get
+    lock = threading.Lock()
+    racing = {"remaining": 0}
+
+    def racing_get(*args, **kwargs):
+        state = real_get(*args, **kwargs)
+        with lock:
+            hold = racing["remaining"] > 0
+            if hold:
+                racing["remaining"] -= 1
+        if hold:
+            # Both requests read the await_manual_swap state before either
+            # moves it on: the classic check-then-act window.
+            barrier.wait()
+        return state
+
+    results = []
+
+    def confirm():
+        response = app.test_client().post(
+            "/api/filaments/service/swap/confirm",
+            headers={"X-Api-Key": API_KEY},
+        )
+        results.append(response.status_code)
+
+    try:
+        _start_legacy_swap(client)
+        unload_target, token = background_calls[0]
+        unload_target(token)
+        assert _swap_phase(client) == "await_manual_swap"
+        monkeypatch.setattr(web_module, "_filament_swap_state_get", racing_get)
+        racing["remaining"] = 2
+        threads = [threading.Thread(target=confirm) for _ in range(2)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(timeout=10)
+    finally:
+        restore()
+
+    load_starts = [call for call in background_calls if call[0] is web_module._run_legacy_swap_load]
+    assert sorted(results) == [200, 409]
+    assert len(load_starts) == 1

@@ -356,6 +356,9 @@ ankerctl is configured through environment variables. For Docker deployments, co
 | **Feature Flags** | | |
 | `ANKERCTL_DEV_MODE` | `false` | Enable the Debug tab and `/api/debug/*` endpoints |
 | `ANKERCTL_LOG_DIR` | *(unset)* | Directory for log files; enables file logging when set |
+| `ANKERCTL_ENV_OVERRIDES_CONFIG` | *(unset)* | By default a value stored in the config file wins over the matching environment variable (a warning names the shadowed variable once). Set to `1` to let the environment value win instead |
+| **Networking** | | |
+| `PPPP_LOCAL_PORT_RANGE` | *(unset)* | Optional `LOW-HIGH` UDP port range (e.g. `32109-32140`) for local LAN PPPP session, probe and discovery sockets, so a firewall can allow a fixed range. Must be within 1024–65535 and must not include 32108. Unset = OS-assigned ports |
 | **Apprise Notifications** | | |
 | `APPRISE_ENABLED` | `false` | Enable Apprise notifications |
 | `APPRISE_SERVER_URL` | *(unset)* | Apprise API server URL |
@@ -391,6 +394,8 @@ ankerctl is configured through environment variables. For Docker deployments, co
 | `HA_MQTT_PASSWORD` | *(unset)* | MQTT broker password |
 | `HA_MQTT_DISCOVERY_PREFIX` | `homeassistant` | Home Assistant discovery topic prefix |
 | `HA_MQTT_TOPIC_PREFIX` | `ankerctl` | State/command topic prefix |
+
+Empty or malformed numeric values (for example `TIMELAPSE_INTERVAL_SEC=` or `HA_MQTT_PORT=abc`) fall back to the default with a warning instead of stopping startup.
 
 > **Tip**
 > See [`.env.example`](.env.example) for a ready-to-use template with comments.

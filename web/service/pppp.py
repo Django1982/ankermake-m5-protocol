@@ -5,7 +5,6 @@ import threading
 import time
 
 from collections import OrderedDict
-from datetime import datetime, timedelta
 
 from ..lib.service import Service, ServiceRestartSignal, ServiceStoppedError
 from .. import app
@@ -120,6 +119,25 @@ def probe_pppp(config, printer_index) -> bool:
         return False
 
 
+def _release_api_resources(api):
+    """Best-effort close of an api's UDP socket and packet dump file."""
+    try:
+        if getattr(api, "sock", None):
+            try:
+                api.sock.shutdown(2)
+            except Exception:
+                pass
+            api.sock.close()
+    except Exception:
+        pass
+    close_dumper = getattr(getattr(api, "dumper", None), "close", None)
+    if close_dumper is not None:
+        try:
+            close_dumper()
+        except Exception:
+            pass
+
+
 class PPPPService(Service):
 
     # PPPPService processes UDP packets for H.264 video ACKs. The default 10ms
@@ -135,6 +153,9 @@ class PPPPService(Service):
         self._connected_event = threading.Event()
         self._connect_failure_count = 0
         self._connected_since = None
+        # Incremented per established connection; consumers compare it
+        # instead of id(self._api), which CPython can reuse.
+        self.connection_generation = 0
         super().__init__()
 
     def _note_connection_lost(self):
@@ -148,7 +169,7 @@ class PPPPService(Service):
         connected_since = getattr(self, "_connected_since", None)
         stable = (
             connected_since is not None
-            and (datetime.now() - connected_since).total_seconds() >= _STABLE_CONNECTION_SEC
+            and time.monotonic() - connected_since >= _STABLE_CONNECTION_SEC
         )
         self._connected_since = None
         if stable:
@@ -203,15 +224,7 @@ class PPPPService(Service):
             api.state = PPPPState.Disconnected
         except Exception:
             pass
-        try:
-            if getattr(api, "sock", None):
-                try:
-                    api.sock.shutdown(2)
-                except Exception:
-                    pass
-                api.sock.close()
-        except Exception:
-            pass
+        _release_api_resources(api)
         try:
             del self._api
         except Exception:
@@ -278,7 +291,7 @@ class PPPPService(Service):
 
         config = app.config["config"]
 
-        deadline = datetime.now() + timedelta(seconds=_CONNECT_DEADLINE_SEC)
+        deadline = time.monotonic() + _CONNECT_DEADLINE_SEC
 
         with config.open() as cfg:
             if not cfg:
@@ -307,65 +320,71 @@ class PPPPService(Service):
             )
 
         api = AnkerPPPPAsyncApi.open_lan(Duid.from_string(printer.p2p_duid), host=ip_addr)
-        if app.config["pppp_dump"]:
-            dumpfile = app.config["pppp_dump"]
-            log.info(f"Logging all pppp traffic to {dumpfile!r}")
-            pktwr = PacketWriter.open(dumpfile)
-            api.set_dumper(pktwr)
+        try:
+            if app.config["pppp_dump"]:
+                dumpfile = app.config["pppp_dump"]
+                log.info(f"Logging all pppp traffic to {dumpfile!r}")
+                pktwr = PacketWriter.open(dumpfile)
+                api.set_dumper(pktwr)
 
-        started_at = datetime.now()
-        self._log_repeated(
-            logging.INFO,
-            ("connect_attempt", printer_index, ip_addr),
-            "%s: trying connect to printer %s (%s) over pppp using ip %s "
-            "(deadline=%.1fs)",
-            self.name,
-            printer.name,
-            printer.p2p_duid,
-            ip_addr,
-            _CONNECT_DEADLINE_SEC,
-        )
+            started_at = time.monotonic()
+            self._log_repeated(
+                logging.INFO,
+                ("connect_attempt", printer_index, ip_addr),
+                "%s: trying connect to printer %s (%s) over pppp using ip %s "
+                "(deadline=%.1fs)",
+                self.name,
+                printer.name,
+                printer.p2p_duid,
+                ip_addr,
+                _CONNECT_DEADLINE_SEC,
+            )
 
-        api.connect_lan_search()
+            api.connect_lan_search()
 
-        while api.state != PPPPState.Connected:
-            remaining = (deadline - datetime.now()).total_seconds()
-            if remaining <= 0:
-                elapsed = (datetime.now() - started_at).total_seconds()
-                self._log_repeated(
-                    logging.WARNING,
-                    ("connect_timeout", printer_index, ip_addr),
-                    "%s: PPPP connection timed out after %.1fs "
-                    "(printer=%s, ip=%s, state=%s)",
-                    self.name,
-                    elapsed,
-                    printer.name,
-                    ip_addr,
-                    getattr(api, "state", None),
-                )
-                raise ServiceRestartSignal(
-                    "Connection rejected by device", delay=self._note_connection_lost()
-                )
-            try:
-                msg = api.recv(timeout=remaining)
-                api.process(msg)
-            except ConnectionResetError:
-                elapsed = (datetime.now() - started_at).total_seconds()
-                self._log_repeated(
-                    logging.WARNING,
-                    ("connect_reset", printer_index, ip_addr),
-                    "%s: PPPP connection reset after %.1fs "
-                    "(printer=%s, ip=%s)",
-                    self.name,
-                    elapsed,
-                    printer.name,
-                    ip_addr,
-                )
-                raise ServiceRestartSignal(
-                    "Connection rejected by device", delay=self._note_connection_lost()
-                )
+            while api.state != PPPPState.Connected:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    elapsed = time.monotonic() - started_at
+                    self._log_repeated(
+                        logging.WARNING,
+                        ("connect_timeout", printer_index, ip_addr),
+                        "%s: PPPP connection timed out after %.1fs "
+                        "(printer=%s, ip=%s, state=%s)",
+                        self.name,
+                        elapsed,
+                        printer.name,
+                        ip_addr,
+                        getattr(api, "state", None),
+                    )
+                    raise ServiceRestartSignal(
+                        "Connection rejected by device", delay=self._note_connection_lost()
+                    )
+                try:
+                    msg = api.recv(timeout=remaining)
+                    api.process(msg)
+                except ConnectionResetError:
+                    elapsed = time.monotonic() - started_at
+                    self._log_repeated(
+                        logging.WARNING,
+                        ("connect_reset", printer_index, ip_addr),
+                        "%s: PPPP connection reset after %.1fs "
+                        "(printer=%s, ip=%s)",
+                        self.name,
+                        elapsed,
+                        printer.name,
+                        ip_addr,
+                    )
+                    raise ServiceRestartSignal(
+                        "Connection rejected by device", delay=self._note_connection_lost()
+                    )
+        except BaseException:
+            # Not yet handed to self._api, so nothing else would ever close
+            # this socket or dump file on a timeout, reset or stop.
+            _release_api_resources(api)
+            raise
 
-        elapsed = (datetime.now() - started_at).total_seconds()
+        elapsed = time.monotonic() - started_at
         log.info(
             "%s: established pppp connection to %s in %.1fs",
             self.name,
@@ -373,8 +392,9 @@ class PPPPService(Service):
             elapsed,
         )
         self._api = api
+        self.connection_generation = getattr(self, "connection_generation", 0) + 1
         self._connected_event.set()
-        self._connected_since = datetime.now()
+        self._connected_since = time.monotonic()
         self._set_ha_pppp_connected(True)
 
     def _drain_xzyh(self, chan):
@@ -417,16 +437,13 @@ class PPPPService(Service):
         if not buf:
             return False
 
-        data = bytes(buf)
-        pos = data.find(b"XZYH", 1)
-        if pos < 0:
-            if len(buf) > 3:
-                discarded = len(buf) - 3
-                del buf[:-3]
+        before = len(buf)
+        if not rx.resync(b"XZYH"):
+            discarded = before - len(buf)
+            if discarded > 0:
                 log.debug(f"PPPPService: discarded {discarded} unsynced channel {chan} byte(s) while looking for XZYH")
             return False
 
-        del buf[:pos]
         log.debug(f"PPPPService: resynced channel {chan} stream at next XZYH boundary")
         return True
 

@@ -179,7 +179,7 @@ def test_filetransfer_send_file_happy_path(monkeypatch):
     notifications = []
     apprise_calls = []
     svc._notify_upload = lambda payload: notifications.append(payload)
-    svc._notify_apprise_upload = lambda filename, size_bytes, start_print: apprise_calls.append((filename, size_bytes, start_print))
+    svc._notify_apprise_upload = lambda filename, size_bytes, start_print, printer_index=None: apprise_calls.append((filename, size_bytes, start_print))
 
     mqtt = SimpleNamespace(
         set_gcode_layer_count=lambda count: notifications.append({"layer_count": count}),
@@ -196,7 +196,7 @@ def test_filetransfer_send_file_happy_path(monkeypatch):
 
     fake_api = SimpleNamespace(
         aabb_request=lambda *args, **kwargs: notifications.append({"print_started": True}),
-        stop=lambda: notifications.append({"stopped": True}),
+        stop=lambda timeout=None: notifications.append({"stopped": True}) or True,
     )
 
     send_calls = []
