@@ -217,6 +217,12 @@ UPLOAD_MAX_FORM_PARTS        # Max multipart form parts (default: 20)
 ANKERCTL_API_KEY       # API key for write-operation auth (unset = no auth)
                        # Takes precedence over key stored in config file
 ANKERCTL_MQTT_CA_CERT  # CA cert path for local MQTT broker TLS verification (same as --mqtt-ca-cert)
+ANKERCTL_ENV_OVERRIDES_CONFIG=1  # Env vars win over values stored in the config file
+                                 # (default: config file wins, shadowed env var is warned once)
+
+# --- Networking ---
+PPPP_LOCAL_PORT_RANGE  # Optional "LOW-HIGH" UDP range (e.g. 32109-32140) for LAN PPPP sockets
+                       # instead of OS-assigned ports; 1024-65535, must not include 32108
 
 # --- Feature Flags ---
 ANKERCTL_DEV_MODE=true   # Enable Debug tab and /api/debug/* endpoints (dev only)
@@ -379,7 +385,7 @@ came from endpoints silently falling back to the global active index instead of 
 | `GET` | `/api/printer/runtime-state` | Yes | Consolidated live state payload (used by the timelapse-current-print controls) |
 | `GET` | `/api/printer/alerts` | No | Polled in-memory alert ring buffer; `?limit=` (default 20), `?after=` (id cursor); size set by `ANKERCTL_PRINTER_ALERT_BUFFER_SIZE` |
 | `GET` | `/api/printer/bed-leveling/last` | Yes | Most recently saved `.bed` grid from `ANKERCTL_LOG_DIR/bed_leveling/` |
-| `GET` | `/api/snapshot` | Yes | Capture a JPEG snapshot via ffmpeg from the active camera; also archives to timelapse manual snapshots; returns file download |
+| `GET` | `/api/snapshot` | Yes | Capture a JPEG snapshot via ffmpeg from the active camera. Read-only by default (safe for Home Assistant camera polling); `?save=1` additionally archives it into the Snapshots gallery. Returns the JPEG inline |
 
 **Print Control Values (ZZ_MQTT_CMD_PRINT_CONTROL, empirically verified):**
 
