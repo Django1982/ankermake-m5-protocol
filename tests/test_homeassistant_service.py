@@ -1,4 +1,5 @@
 import json
+import threading
 from contextlib import contextmanager
 from types import SimpleNamespace
 
@@ -412,3 +413,24 @@ def test_update_state_before_connect_is_cached_and_published_on_connect(monkeypa
 
     states = [json.loads(p) for t, p, *_ in client.published if t.endswith("/state")]
     assert states and states[-1]["mqtt_connected"] is True
+
+
+def test_on_connect_does_not_wait_for_lock_held_by_stop(monkeypatch):
+    """stop() holds _lock while loop_stop() joins paho's network thread, so
+    _on_connect() (running on that thread) must never block on _lock."""
+    real_thread = threading.Thread
+    svc = HomeAssistantService(FakeConfigManager(_service_config()), printer_sn="SN123", printer_name="Printer")
+    monkeypatch.setattr(svc, "_register_ha_mjpeg_camera", lambda: None)
+    monkeypatch.setattr(
+        "web.service.homeassistant.threading.Thread",
+        lambda *a, **k: SimpleNamespace(start=lambda: None, is_alive=lambda: False, join=lambda timeout=None: None),
+    )
+    client = FakeMQTTClient()
+    svc._client = client
+
+    done = threading.Event()
+    with svc._lock:
+        worker = real_thread(target=lambda: (svc._on_connect(client, None, None, 0), done.set()))
+        worker.start()
+        assert done.wait(2.0), "_on_connect blocked on _lock (deadlock with stop())"
+    worker.join(2.0)
