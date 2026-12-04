@@ -67,6 +67,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.11.2] - 2026-12-04
+
+### Fixed
+ - Home Assistant entities went `unavailable` every ~6.5 min while the printer was off or booting: the silent-printer MQTT watchdog restart also tore down the HA bridge. The bridge now stays online and only `mqtt_connected` changes (#123, #124)
+ - An MQTT reconnect between upload and the real print start lost the pending start, so the printer's pre-print progress reaching 100 was recorded as a finished print (#125, #126)
+ - Home Assistant `mqtt_connected` / `pppp_connected` sensors now report the real printer link state instead of always reading off (#128)
+ - Possible deadlock between the HA state replay on (re)connect and stopping the HA service
+ - Uploads failed while another printer was recording a timelapse (#110)
+
+### Dependencies
+ - `paho-mqtt` 2.1.0 → 2.2.0
+ - `pycryptodomex` 3.23.0 → 3.24.2
+ - `click` 8.4.2 → 8.5.1
+ - `platformdirs` 4.11.3 → 4.12.4
+ - `setuptools` 84.0.0 → 84.2.1 (fixes a low-severity Windows path-escape advisory)
+ - `pip` 26.2.1 → 26.3, `tqdm` 4.70.0 → 4.70.1, `pytest` 9.1.1 → 9.2.0
+ - Docker GitHub Actions (`login-action` 4.7.0, `setup-qemu-action` 4.4.0, `setup-buildx-action` 4.4.1, `build-push-action` 7.4.0)
+
 ## [1.11.1] - 2026-08-21
 
 ### Dependencies
