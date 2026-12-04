@@ -2129,3 +2129,369 @@ def test_worker_stop_without_timelapse_service():
     queue._ha = SimpleNamespace(update_state=lambda **kwargs: None, stop=lambda: None)
 
     queue.worker_stop()
+
+
+def _stuck_queue():
+    queue = _queue()
+    queue._connection_started_at = time.time() - 100.0
+    queue._last_message_time = time.time() - 100.0
+    queue._silent_reconnect_count = 0
+
+    class _FakeClient:
+        def fetch(self, timeout): return []
+        def query(self, cmd): pass
+
+    queue.client = _FakeClient()
+    queue._last_query = time.time()
+    queue._timelapse = None
+    return queue
+
+
+def test_watchdog_restart_keeps_ha_bridge_online():
+    """A silent-printer watchdog restart must not take the HA bridge offline."""
+    import pytest
+    from web.lib.service import ServiceRestartSignal
+
+    queue = _stuck_queue()
+    queue.wanted = True
+    updates, stops = [], []
+    queue._ha = SimpleNamespace(update_state=lambda **kw: updates.append(kw), stop=lambda: stops.append(True))
+
+    with pytest.raises(ServiceRestartSignal):
+        queue.worker_run(timeout=0.1)
+    queue.worker_stop()
+
+    assert stops == [], "HA bridge must stay connected across a watchdog restart"
+    assert {"mqtt_connected": False} in updates
+    assert queue._watchdog_restart is False
+
+
+def test_watchdog_restart_then_service_stop_tears_down_ha():
+    """If the service is being stopped (wanted=False), the HA bridge still stops."""
+    import pytest
+    from web.lib.service import ServiceRestartSignal
+
+    queue = _stuck_queue()
+    queue.wanted = False
+    stops = []
+    queue._ha = SimpleNamespace(update_state=lambda **kw: None, stop=lambda: stops.append(True))
+
+    with pytest.raises(ServiceRestartSignal):
+        queue.worker_run(timeout=0.1)
+    queue.worker_stop()
+
+    assert stops == [True]
+
+
+def test_regular_worker_stop_tears_down_ha():
+    queue = _stuck_queue()
+    queue.wanted = True
+    stops = []
+    queue._ha = SimpleNamespace(update_state=lambda **kw: None, stop=lambda: stops.append(True))
+
+    queue.worker_stop()
+
+    assert stops == [True]
+
+
+def test_failed_reconnect_after_watchdog_restart_stops_kept_ha_bridge(monkeypatch):
+    """If the reconnect after a watchdog restart fails, the kept HA bridge is torn
+    down, because stop() during the retry holdoff never reaches worker_stop()."""
+    import pytest
+    from web.lib.service import ServiceRestartSignal
+
+    queue = _stuck_queue()
+    queue.wanted = True
+    stops = []
+    queue._ha = SimpleNamespace(update_state=lambda **kw: None, stop=lambda: stops.append(True), start=lambda: None)
+
+    with pytest.raises(ServiceRestartSignal):
+        queue.worker_run(timeout=0.1)
+    queue.worker_stop()
+    assert stops == []  # bridge kept across the watchdog restart
+
+    def _fail(*args, **kwargs):
+        raise ConnectionError("broker unreachable")
+
+    monkeypatch.setattr("web.service.mqtt.cli.mqtt.mqtt_open", _fail)
+    monkeypatch.setitem(__import__("web").app.config, "config", object())
+    monkeypatch.setitem(__import__("web").app.config, "insecure", False)
+    monkeypatch.setitem(__import__("web").app.config, "mqtt_ca_cert", "ca.pem")
+    with pytest.raises(ConnectionError):
+        queue.worker_start()
+
+    assert stops == [True]
+
+def _start_progress_print(queue, now, task="task-pre"):
+    queue._handle_notification({"commandType": 1001, "progress": 500, "name": "part.gcode", "task_id": task})
+    assert queue._state == PrintState.PRINTING
+    for pct in (5000, 9500, 10000):
+        now[0] += 30.0
+        queue._handle_notification({"commandType": 1001, "progress": pct, "name": "part.gcode", "task_id": task})
+
+
+def _finish_calls():
+    return [c for c in history_calls if c[0] == "finish"]
+
+
+def test_pre_print_progress_100_then_restart_is_not_a_finish(monkeypatch):
+    """The M5 pre-print phase runs 0->100 then the real print restarts at ~0."""
+    global ha_updates, history_calls, timelapse_calls, events
+    ha_updates, history_calls, timelapse_calls, events = [], [], [], []
+    queue = _queue()
+    now = [100.0]
+    monkeypatch.setattr("web.service.mqtt.time.monotonic", lambda: now[0])
+
+    _start_progress_print(queue, now)
+    assert queue._state == PrintState.PRINTING
+    assert _finish_calls() == []
+
+    now[0] += 60.0
+    queue._handle_notification({"commandType": 1001, "progress": 0, "name": "part.gcode", "task_id": "task-pre"})
+    now[0] += 60.0
+    queue._handle_notification({"commandType": 1001, "progress": 1000, "name": "part.gcode", "task_id": "task-pre"})
+
+    now[0] += 600.0
+    queue._check_pending_progress_completion()
+
+    assert queue._state == PrintState.PRINTING
+    assert queue._pending_progress_completion is None
+    assert _finish_calls() == []
+    assert not any(u.get("print_status") == "complete" for u in ha_updates)
+
+
+def test_progress_100_held_for_grace_period_finishes(monkeypatch):
+    global ha_updates, history_calls, timelapse_calls, events
+    ha_updates, history_calls, timelapse_calls, events = [], [], [], []
+    queue = _queue()
+    now = [100.0]
+    monkeypatch.setattr("web.service.mqtt.time.monotonic", lambda: now[0])
+
+    _start_progress_print(queue, now)
+    now[0] += 60.0
+    queue._check_pending_progress_completion()
+    assert queue._state == PrintState.PRINTING
+
+    now[0] += 300.0
+    queue._check_pending_progress_completion()
+
+    assert queue._state == PrintState.IDLE
+    assert len(_finish_calls()) == 1
+    assert {"print_status": "complete", "print_progress": 100} in ha_updates
+
+
+def test_progress_100_then_ct1000_idle_finishes_once(monkeypatch):
+    global ha_updates, history_calls, timelapse_calls, events
+    ha_updates, history_calls, timelapse_calls, events = [], [], [], []
+    queue = _queue()
+    now = [100.0]
+    monkeypatch.setattr("web.service.mqtt.time.monotonic", lambda: now[0])
+
+    _start_progress_print(queue, now)
+    now[0] += 5.0
+    queue._handle_notification({"commandType": 1000, "value": 0})
+    assert queue._state == PrintState.IDLE
+    assert len(_finish_calls()) == 1
+
+    now[0] += 600.0
+    queue._check_pending_progress_completion()
+    assert len(_finish_calls()) == 1
+
+
+def test_reconnect_keeps_recent_pending_print_start(monkeypatch):
+    """A reconnect between upload and print start must not lose the pending start."""
+    global ha_updates, history_calls, timelapse_calls, events
+    ha_updates, history_calls, timelapse_calls, events = [], [], [], []
+    queue = _queue()
+    now = [1000.0]
+    monkeypatch.setattr("web.service.mqtt.time.monotonic", lambda: now[0])
+
+    queue.mark_pending_print_start("part.gcode")
+    now[0] += 70.0
+    queue._reset_print_state_for_reconnect()
+
+    assert queue._state == PrintState.PREPARING
+    assert queue._last_filename == "part.gcode"
+    assert queue.has_pending_print_start
+
+
+def test_reconnect_keeps_pre_print_and_blocks_pre_print_progress(monkeypatch):
+    """After a reconnect during pre-print, pre-print progress 0->100 is not a print."""
+    global ha_updates, history_calls, timelapse_calls, events
+    ha_updates, history_calls, timelapse_calls, events = [], [], [], []
+    queue = _queue()
+    now = [1000.0]
+    monkeypatch.setattr("web.service.mqtt.time.monotonic", lambda: now[0])
+
+    queue.mark_pending_print_start("part.gcode")
+    queue._state = PrintState.PRE_PRINT  # as set by ct=1044 during prepare
+    now[0] += 60.0
+    queue._reset_print_state_for_reconnect()
+    assert queue._state == PrintState.PRE_PRINT
+
+    for pct in (2500, 9000, 10000):
+        now[0] += 60.0
+        queue._handle_notification({"commandType": 1001, "progress": pct, "name": "part.gcode", "task_id": "t1"})
+
+    assert queue._state == PrintState.PRE_PRINT
+    assert [c for c in history_calls if c[0] == "finish"] == []
+    assert not any(u.get("print_status") == "complete" for u in ha_updates)
+
+
+def test_reconnect_drops_stale_pending_start(monkeypatch):
+    global ha_updates, history_calls, timelapse_calls, events
+    ha_updates, history_calls, timelapse_calls, events = [], [], [], []
+    queue = _queue()
+    now = [1000.0]
+    monkeypatch.setattr("web.service.mqtt.time.monotonic", lambda: now[0])
+
+    queue.mark_pending_print_start("part.gcode")
+    now[0] += 901.0
+    queue._reset_print_state_for_reconnect()
+
+    assert queue._state == PrintState.IDLE
+    assert queue._last_filename is None
+
+
+def test_reconnect_still_resets_active_print(monkeypatch):
+    """Active-print state self-heals from telemetry, so it is reset as before."""
+    global ha_updates, history_calls, timelapse_calls, events
+    ha_updates, history_calls, timelapse_calls, events = [], [], [], []
+    queue = _queue()
+    now = [1000.0]
+    monkeypatch.setattr("web.service.mqtt.time.monotonic", lambda: now[0])
+
+    queue.mark_pending_print_start("part.gcode")
+    queue._handle_notification({"commandType": 1000, "value": 1})
+    assert queue._state == PrintState.PRINTING
+    queue._reset_print_state_for_reconnect()
+    assert queue._state == PrintState.IDLE
+
+
+def test_reconnect_during_completion_hold_keeps_hold_and_finishes_once(monkeypatch):
+    global ha_updates, history_calls, timelapse_calls, events
+    ha_updates, history_calls, timelapse_calls, events = [], [], [], []
+    queue = _queue()
+    now = [100.0]
+    monkeypatch.setattr("web.service.mqtt.time.monotonic", lambda: now[0])
+
+    _start_progress_print(queue, now)
+    assert queue._pending_progress_completion is not None
+    now[0] += 90.0
+    queue._reset_print_state_for_reconnect()
+
+    assert queue._state == PrintState.PRINTING
+    assert queue._last_filename == "part.gcode"
+    assert queue._pending_progress_completion is not None
+
+    now[0] += 300.0
+    queue._check_pending_progress_completion()
+    assert queue._state == PrintState.IDLE
+    assert len(_finish_calls()) == 1
+
+
+def test_reconnect_during_completion_hold_then_lower_progress_cancels_hold(monkeypatch):
+    global ha_updates, history_calls, timelapse_calls, events
+    ha_updates, history_calls, timelapse_calls, events = [], [], [], []
+    queue = _queue()
+    now = [100.0]
+    monkeypatch.setattr("web.service.mqtt.time.monotonic", lambda: now[0])
+
+    _start_progress_print(queue, now)
+    queue._reset_print_state_for_reconnect()
+    now[0] += 30.0
+    queue._handle_notification({"commandType": 1001, "progress": 1000, "name": "part.gcode", "task_id": "task-pre"})
+    assert queue._pending_progress_completion is None
+    now[0] += 600.0
+    queue._check_pending_progress_completion()
+    assert queue._state == PrintState.PRINTING
+    assert _finish_calls() == []
+
+
+def test_reconnect_keeps_stop_requested_with_pending_start(monkeypatch):
+    """A Stop issued during pre-print must still be recorded as a cancellation after a reconnect."""
+    global ha_updates, history_calls, timelapse_calls, events
+    ha_updates, history_calls, timelapse_calls, events = [], [], [], []
+    queue = _queue()
+    now = [1000.0]
+    monkeypatch.setattr("web.service.mqtt.time.monotonic", lambda: now[0])
+
+    queue.mark_pending_print_start("part.gcode")
+    queue._state = PrintState.PRE_PRINT
+    queue._stop_requested = True
+    now[0] += 30.0
+    queue._reset_print_state_for_reconnect()
+    assert queue._stop_requested is True
+
+    queue._handle_notification({"commandType": 1000, "value": 0})
+
+    assert _finish_calls() == []
+    assert not any(e[0] == EVENT_PRINT_FINISHED for e in events)
+
+
+def test_lower_progress_while_paused_cancels_hold(monkeypatch):
+    global ha_updates, history_calls, timelapse_calls, events
+    ha_updates, history_calls, timelapse_calls, events = [], [], [], []
+    queue = _queue()
+    now = [100.0]
+    monkeypatch.setattr("web.service.mqtt.time.monotonic", lambda: now[0])
+
+    _start_progress_print(queue, now)
+    queue._handle_notification({"commandType": 1000, "value": 2})
+    assert queue._state == PrintState.PAUSED
+    now[0] += 10.0
+    queue._handle_notification({"commandType": 1001, "progress": 500, "name": "part.gcode", "task_id": "task-pre"})
+    assert queue._pending_progress_completion is None
+
+    queue._handle_notification({"commandType": 1000, "value": 3})
+    now[0] += 600.0
+    queue._check_pending_progress_completion()
+    assert _finish_calls() == []
+
+
+def test_completion_hold_waits_while_paused(monkeypatch):
+    global ha_updates, history_calls, timelapse_calls, events
+    ha_updates, history_calls, timelapse_calls, events = [], [], [], []
+    queue = _queue()
+    now = [100.0]
+    monkeypatch.setattr("web.service.mqtt.time.monotonic", lambda: now[0])
+
+    _start_progress_print(queue, now)
+    queue._handle_notification({"commandType": 1000, "value": 2})
+    now[0] += 600.0
+    queue._check_pending_progress_completion()
+    assert queue._state == PrintState.PAUSED
+    assert queue._pending_progress_completion is not None
+    assert _finish_calls() == []
+
+def test_mqtt_connected_follows_printer_messages_not_broker_connect():
+    """mqtt_connected turns on with the first message from the printer and off
+    when the worker stops; reaching the broker alone does not set it."""
+    global ha_updates, history_calls, timelapse_calls, events
+    ha_updates, history_calls, timelapse_calls, events = [], [], [], []
+    queue = _queue()
+    queue._ha = SimpleNamespace(update_state=lambda **kwargs: ha_updates.append(kwargs), stop=lambda: None)
+    queue._timelapse = None
+    queue._printer_talking = False
+    queue._last_message_time = time.time()
+    queue._connection_started_at = time.time()
+    queue._last_query = time.time()
+    queue._silent_reconnect_count = 0
+    queue._state_lock = threading.Lock()
+    queue._print_state_event = threading.Event()
+    queue._handle_z_offset_update = lambda obj: None
+    queue._gcode_layer_count = None
+    queue.notify = lambda obj: None
+    queue._forward_to_ha = lambda obj: None
+    queue._handle_notification = lambda obj: None
+    queue.client = SimpleNamespace(
+        fetch=lambda timeout: [(SimpleNamespace(topic="t", payload=b""), [{"commandType": 0}])],
+        query=lambda cmd: None,
+    )
+
+    queue.worker_run(timeout=0)
+    queue.worker_run(timeout=0)
+    assert [u for u in ha_updates if "mqtt_connected" in u] == [{"mqtt_connected": True}]
+
+    queue.worker_stop()
+    assert ha_updates[-1] == {"mqtt_connected": False}
