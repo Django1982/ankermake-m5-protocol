@@ -49,7 +49,7 @@ def test_concurrent_saves_do_not_share_a_temp_file(tmp_path):
         try:
             for i in range(30):
                 manager.save("default", {"writer": n, "i": i})
-        except Exception as exc:  # noqa: BLE001 - any failure is the bug
+        except Exception as exc:  # any failure is the bug
             errors.append(exc)
 
     threads = [threading.Thread(target=worker, args=(n,)) for n in range(6)]
@@ -76,8 +76,20 @@ def test_flask_secret_file_is_private(tmp_path):
 
 # --- SEC-18 positive controls -------------------------------------------------------------------
 
-@pytest.mark.parametrize("target", ["//evil", "///evil", "/\\evil", "/\t/evil", "/\n/evil",
-                                    "https://evil", "javascript:alert(1)", "\\\\evil"])
+
+@pytest.mark.parametrize(
+    "target",
+    [
+        "//evil",
+        "///evil",
+        "/\\evil",
+        "/\t/evil",
+        "/\n/evil",
+        "https://evil",
+        "javascript:alert(1)",
+        "\\\\evil",
+    ],
+)
 def test_redirect_target_stays_on_site(target):
     import web
     from web import app
@@ -98,9 +110,19 @@ def test_config_loader_rejects_unknown_types(tmp_path):
 
 
 def test_no_dangerous_deserialisers_or_eval():
-    banned = {("pickle", "loads"), ("pickle", "load"), ("yaml", "load"), ("marshal", "loads")}
+    banned = {
+        ("pickle", "loads"),
+        ("pickle", "load"),
+        ("yaml", "load"),
+        ("marshal", "loads"),
+    }
     offenders = []
-    for path in [*ROOT.glob("cli/**/*.py"), *ROOT.glob("web/**/*.py"), *ROOT.glob("libflagship/**/*.py"), ROOT / "ankerctl.py"]:
+    for path in [
+        *ROOT.glob("cli/**/*.py"),
+        *ROOT.glob("web/**/*.py"),
+        *ROOT.glob("libflagship/**/*.py"),
+        ROOT / "ankerctl.py",
+    ]:
         tree = ast.parse(path.read_text(encoding="utf-8"))
         for node in ast.walk(tree):
             if isinstance(node, ast.Call):

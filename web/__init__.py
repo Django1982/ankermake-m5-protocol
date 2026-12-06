@@ -35,8 +35,8 @@ import math
 import os
 import re
 import secrets
-import stat
 import shutil
+import stat
 import subprocess
 import threading
 import time
@@ -4509,9 +4509,7 @@ def _sniff_image_type(data):
 
 def _fetch_remote_image(preview_url, timeout=10.0):
     from urllib.error import HTTPError, URLError
-    from urllib.request import Request, urlopen
-
-    from urllib.request import build_opener
+    from urllib.request import Request, build_opener
 
     from web.lib.outbound import BlockedURL, ValidatingRedirectHandler, check_untrusted_url
 

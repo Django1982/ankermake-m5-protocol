@@ -7,19 +7,24 @@ by being forgotten (the old design protected GETs only when listed).
 """
 
 import pytest
-from werkzeug.routing import Rule
-
-from web import app
-import web
-
 from test_security_validation import (
     _auth_headers,
     _install_security_state,
     _restore_security_state,
 )
+from werkzeug.routing import Rule
+
+import web
+from web import app
 
 # Placeholder values for URL converters, so parameterised routes can be requested.
-CONVERTER_SAMPLES = {"integer": "1", "int": "1", "default": "x", "string": "x", "path": "x/y"}
+CONVERTER_SAMPLES = {
+    "integer": "1",
+    "int": "1",
+    "default": "x",
+    "string": "x",
+    "path": "x/y",
+}
 
 
 def _sample_path(rule: Rule) -> str:
@@ -68,8 +73,18 @@ def test_previously_unprotected_paths_now_require_auth(secured, path):
     assert secured.get(path, headers=_auth_headers()).status_code != 401
 
 
-SENSITIVE = ["user@example.com", "SN1", "192.168.1.10", "aabbccddeeff", "AA:BB:CC:DD:EE:FF",
-             "duid-SN1", "api.example", "p2p.example", "user-1", "token"]
+SENSITIVE = [
+    "user@example.com",
+    "SN1",
+    "192.168.1.10",
+    "aabbccddeeff",
+    "AA:BB:CC:DD:EE:FF",
+    "duid-SN1",
+    "api.example",
+    "p2p.example",
+    "user-1",
+    "token",
+]
 
 
 def test_root_renders_no_account_or_printer_data_when_unauthenticated(secured):

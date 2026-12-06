@@ -481,7 +481,7 @@ def test_direct_connect_does_not_race_background_prune(tmp_path):
         try:
             with history._connect() as conn:
                 conn.execute("UPDATE print_history SET started_at=? WHERE id=?", ("2000-01-01", row_id))
-        except Exception as exc:  # noqa: BLE001 -- collect any sqlite error
+        except Exception as exc:  # collect any sqlite error
             errors.append(repr(exc))
         for thread in threading.enumerate():
             if thread.name == "history-prune":

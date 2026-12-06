@@ -10,11 +10,10 @@ import os
 from types import SimpleNamespace
 
 import pytest
+from test_security_validation import _base_config
 
 import web.timelapse_settings as tls
 from web.service.timelapse import TimelapseService
-
-from test_security_validation import _base_config
 
 
 @pytest.fixture

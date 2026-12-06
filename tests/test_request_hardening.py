@@ -9,11 +9,14 @@
 """
 
 import pytest
+from test_security_validation import (
+    API_KEY,
+    _install_security_state,
+    _restore_security_state,
+)
 
 import web
 from web import app
-
-from test_security_validation import API_KEY, _install_security_state, _restore_security_state
 
 
 @pytest.fixture
@@ -27,9 +30,14 @@ def secured(tmp_path):
 
 # --- SEC-12 -----------------------------------------------------------------------------------
 
+
 def test_reload_without_token_is_refused(secured, monkeypatch):
     restarted = []
-    monkeypatch.setattr(app, "svc", type("S", (), {"restart_all": lambda self, **k: restarted.append(1), "svcs": {}})())
+    monkeypatch.setattr(
+        app,
+        "svc",
+        type("S", (), {"restart_all": lambda self, **k: restarted.append(1), "svcs": {}})(),
+    )
     secured.get(f"/?apikey={API_KEY}")
     assert secured.get("/api/ankerctl/server/reload").status_code == 403
     assert not restarted
@@ -68,17 +76,61 @@ def test_auth_hooks_run_first():
 
 # --- SEC-13 -----------------------------------------------------------------------------------
 
-@pytest.mark.parametrize("line", [
-    "G0 X10", "G1 X10", "G00 X10", "G01 X10", "G1X10", "g1 x10", "N10 G28", "N10 G28*55",
-    "G2 X1 Y1 I1", "G3", "G28", "G29", "G90", "G91", "G92 E0", "M18", "M84",
-    "M112", "M502", "M420 S0", "M420 S0.0", "M420 S00", "M420S0", "  G1 X1",
-    "(hi) G28", "N 10 G28", "G1.0 X10", "M420 S.0", "M420 S-0", "M420 S+0",
-])
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "G0 X10",
+        "G1 X10",
+        "G00 X10",
+        "G01 X10",
+        "G1X10",
+        "g1 x10",
+        "N10 G28",
+        "N10 G28*55",
+        "G2 X1 Y1 I1",
+        "G3",
+        "G28",
+        "G29",
+        "G90",
+        "G91",
+        "G92 E0",
+        "M18",
+        "M84",
+        "M112",
+        "M502",
+        "M420 S0",
+        "M420 S0.0",
+        "M420 S00",
+        "M420S0",
+        "  G1 X1",
+        "(hi) G28",
+        "N 10 G28",
+        "G1.0 X10",
+        "M420 S.0",
+        "M420 S-0",
+        "M420 S+0",
+    ],
+)
 def test_motion_and_reset_commands_blocked_while_printing(line):
     assert web._gcode_unsafe_while_printing(line)
 
 
-@pytest.mark.parametrize("line", ["M105", "M114", "M420 V", "M420 S1", "M117 G1 in a message",
-                                  "; G1 comment", "", "   ", "M106 S255", "G4 P100", "M220 S90"])
+@pytest.mark.parametrize(
+    "line",
+    [
+        "M105",
+        "M114",
+        "M420 V",
+        "M420 S1",
+        "M117 G1 in a message",
+        "; G1 comment",
+        "",
+        "   ",
+        "M106 S255",
+        "G4 P100",
+        "M220 S90",
+    ],
+)
 def test_harmless_commands_allowed_while_printing(line):
     assert not web._gcode_unsafe_while_printing(line)

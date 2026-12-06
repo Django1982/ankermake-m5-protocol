@@ -23,22 +23,55 @@ from web.lib import outbound
 
 def _resolve_to(monkeypatch, ip):
     monkeypatch.setattr(
-        socket, "getaddrinfo",
-        lambda host, port, *a, **k: [(socket.AF_INET6 if ":" in ip else socket.AF_INET, socket.SOCK_STREAM, 6, "", (ip, port or 0))],
+        socket,
+        "getaddrinfo",
+        lambda host, port, *a, **k: [
+            (
+                socket.AF_INET6 if ":" in ip else socket.AF_INET,
+                socket.SOCK_STREAM,
+                6,
+                "",
+                (ip, port or 0),
+            )
+        ],
     )
 
 
 # --- untrusted URLs -------------------------------------------------------------------------
 
-@pytest.mark.parametrize("ip", ["127.0.0.1", "10.0.0.5", "192.168.1.2", "172.16.0.1", "169.254.169.254",
-                                "100.64.1.2", "0.0.0.0", "224.0.0.1", "::1", "fe80::1", "fc00::1"])
+
+@pytest.mark.parametrize(
+    "ip",
+    [
+        "127.0.0.1",
+        "10.0.0.5",
+        "192.168.1.2",
+        "172.16.0.1",
+        "169.254.169.254",
+        "100.64.1.2",
+        "0.0.0.0",
+        "224.0.0.1",
+        "::1",
+        "fe80::1",
+        "fc00::1",
+    ],
+)
 def test_untrusted_urls_reject_non_public_targets(monkeypatch, ip):
     _resolve_to(monkeypatch, ip)
     with pytest.raises(outbound.BlockedURL):
         outbound.check_untrusted_url("https://cdn.example.com/p.png")
 
 
-@pytest.mark.parametrize("url", ["file:///etc/passwd", "ftp://example.com/x", "gopher://x", "http://", "https:///p"])
+@pytest.mark.parametrize(
+    "url",
+    [
+        "file:///etc/passwd",
+        "ftp://example.com/x",
+        "gopher://x",
+        "http://",
+        "https:///p",
+    ],
+)
 def test_untrusted_urls_reject_schemes_and_hostless(monkeypatch, url):
     _resolve_to(monkeypatch, "93.184.216.34")
     with pytest.raises(outbound.BlockedURL):
@@ -67,14 +100,32 @@ def test_untrusted_redirect_to_internal_is_blocked(monkeypatch):
 
 # --- operator-configured URLs ---------------------------------------------------------------
 
-@pytest.mark.parametrize("url", ["rtsp://192.168.1.50/live", "http://10.0.0.2:8080/mjpg", "http://camera.lan/x",
-                                 "http://127.0.0.1:8123", "https://ha.example.com"])
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "rtsp://192.168.1.50/live",
+        "http://10.0.0.2:8080/mjpg",
+        "http://camera.lan/x",
+        "http://127.0.0.1:8123",
+        "https://ha.example.com",
+    ],
+)
 def test_configured_urls_allow_lan_and_localhost(url):
     assert outbound.check_configured_url(url, schemes={"http", "https", "rtsp", "rtmp"}) == url
 
 
-@pytest.mark.parametrize("url", ["file:///etc/passwd", "ftp://x/y", "http://169.254.169.254/latest",
-                                 "http://[fe80::1]/", "http://224.0.0.1/", "http://0.0.0.0/"])
+@pytest.mark.parametrize(
+    "url",
+    [
+        "file:///etc/passwd",
+        "ftp://x/y",
+        "http://169.254.169.254/latest",
+        "http://[fe80::1]/",
+        "http://224.0.0.1/",
+        "http://0.0.0.0/",
+    ],
+)
 def test_configured_urls_reject_dangerous(url):
     with pytest.raises(outbound.BlockedURL):
         outbound.check_configured_url(url, schemes={"http", "https", "rtsp", "rtmp"})
@@ -101,6 +152,7 @@ def test_home_assistant_rejects_file_url():
 
 # --- ffmpeg and Apprise ------------------------------------------------------------------------
 
+
 def test_external_camera_ffmpeg_uses_a_protocol_whitelist_without_file(monkeypatch):
     seen = {}
 
@@ -118,8 +170,8 @@ def test_external_camera_ffmpeg_uses_a_protocol_whitelist_without_file(monkeypat
 def test_apprise_local_attachments_limited_to_tempdir(tmp_path):
     from libflagship.notifications.apprise_client import _allowed_local_attachment
 
-    inside = tempfile.NamedTemporaryFile(delete=False, suffix=".jpg")
-    inside.close()
+    with tempfile.NamedTemporaryFile(delete=False, suffix=".jpg") as inside:
+        pass
     try:
         assert _allowed_local_attachment(inside.name)
         assert not _allowed_local_attachment("/etc/passwd")
@@ -128,7 +180,14 @@ def test_apprise_local_attachments_limited_to_tempdir(tmp_path):
         os.remove(inside.name)
 
 
-@pytest.mark.parametrize("url", ["http://127.0.0.1:4470/api/debug/state", "http://169.254.169.254/latest", "file:///etc/passwd"])
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://127.0.0.1:4470/api/debug/state",
+        "http://169.254.169.254/latest",
+        "file:///etc/passwd",
+    ],
+)
 def test_thumbnail_proxy_refuses_internal_preview_urls(monkeypatch, url):
     import web
     from web import app

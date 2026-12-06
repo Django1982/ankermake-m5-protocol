@@ -13,14 +13,17 @@ from libflagship.notifications import apprise_client
 from libflagship.notifications.apprise_client import AppriseClient
 
 
-@pytest.mark.parametrize("raw, expected", [
-    (None, timedelta(days=365)),
-    ("", timedelta(days=365)),
-    ("abc", timedelta(days=365)),
-    ("-5", timedelta(days=365)),
-    ("3600", timedelta(seconds=3600)),
-    (" 86400 ", timedelta(seconds=86400)),
-])
+@pytest.mark.parametrize(
+    "raw, expected",
+    [
+        (None, timedelta(days=365)),
+        ("", timedelta(days=365)),
+        ("abc", timedelta(days=365)),
+        ("-5", timedelta(days=365)),
+        ("3600", timedelta(seconds=3600)),
+        (" 86400 ", timedelta(seconds=86400)),
+    ],
+)
 def test_session_lifetime_is_parsed_and_never_crashes(raw, expected):
     fresh = flask.Flask("t")
     env = {} if raw is None else {"FLASK_PERMANENT_SESSION_LIFETIME": raw}
@@ -44,9 +47,18 @@ def test_failed_attachment_download_leaves_no_temp_file(monkeypatch, tmp_path):
             pass
 
     monkeypatch.setattr(apprise_client.requests, "get", lambda *a, **k: Response())
-    monkeypatch.setattr(apprise_client.requests, "post", lambda *a, **k: SimpleNamespace(
-        status_code=200, ok=True, text="{}", json=lambda: {}))
-    client = AppriseClient({"enabled": True, "server_url": "http://apprise.lan", "key": "k",
-                            "events": {"print_finished": True}})
+    monkeypatch.setattr(
+        apprise_client.requests,
+        "post",
+        lambda *a, **k: SimpleNamespace(status_code=200, ok=True, text="{}", json=dict),
+    )
+    client = AppriseClient(
+        {
+            "enabled": True,
+            "server_url": "http://apprise.lan",
+            "key": "k",
+            "events": {"print_finished": True},
+        }
+    )
     client.send("print_finished", title="t", body="b", attachments=["https://example.com/a.jpg"])
     assert os.listdir(tmp_path) == []

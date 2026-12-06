@@ -11,17 +11,26 @@ import tracemalloc
 from types import SimpleNamespace
 
 import pytest
+from test_security_validation import (
+    _auth_headers,
+    _install_security_state,
+    _restore_security_state,
+)
 
+import web
 from libflagship.notifications.apprise_client import AppriseClient
 from web import app
-import web
-
-from test_security_validation import _auth_headers, _install_security_state, _restore_security_state
 
 
 def _client(template):
-    return AppriseClient({"enabled": True, "server_url": "http://apprise.lan", "key": "k",
-                          "templates": {"print_finished": template}})
+    return AppriseClient(
+        {
+            "enabled": True,
+            "server_url": "http://apprise.lan",
+            "key": "k",
+            "templates": {"print_finished": template},
+        }
+    )
 
 
 @pytest.mark.parametrize(
@@ -51,7 +60,10 @@ def test_format_width_cannot_exhaust_memory():
 @pytest.fixture
 def secured(tmp_path):
     state = _install_security_state(tmp_path)
-    app.config["config"].cfg.home_assistant = {"mqtt_password": "pw-123456", "ha_token": "tok-abcdef"}
+    app.config["config"].cfg.home_assistant = {
+        "mqtt_password": "pw-123456",
+        "ha_token": "tok-abcdef",
+    }
     app.config["config"].cfg.notifications = {"apprise": {"key": "apprise-key-1", "server_url": "http://apprise.lan"}}
     try:
         yield app.test_client()
@@ -67,19 +79,34 @@ def test_mqtt_settings_are_masked(secured):
 
 
 def test_posting_the_mask_keeps_the_secret(secured):
-    resp = secured.post("/api/settings/mqtt", json={"home_assistant": {"mqtt_password": web._SECRET_MASK,
-                                                                        "mqtt_host": "broker.lan"}},
-                        headers=_auth_headers())
+    resp = secured.post(
+        "/api/settings/mqtt",
+        json={
+            "home_assistant": {
+                "mqtt_password": web._SECRET_MASK,
+                "mqtt_host": "broker.lan",
+            }
+        },
+        headers=_auth_headers(),
+    )
     assert resp.status_code == 200 and "pw-123456" not in resp.get_data(as_text=True)
     assert app.config["config"].cfg.home_assistant["mqtt_password"] == "pw-123456"
-    secured.post("/api/settings/mqtt", json={"home_assistant": {"mqtt_password": "new-pw-999"}}, headers=_auth_headers())
+    secured.post(
+        "/api/settings/mqtt",
+        json={"home_assistant": {"mqtt_password": "new-pw-999"}},
+        headers=_auth_headers(),
+    )
     assert app.config["config"].cfg.home_assistant["mqtt_password"] == "new-pw-999"
 
 
 def test_apprise_key_is_masked(secured):
     body = secured.get("/api/notifications/settings", headers=_auth_headers()).get_data(as_text=True)
     assert "apprise-key-1" not in body
-    secured.post("/api/notifications/settings", json={"apprise": {"key": web._SECRET_MASK}}, headers=_auth_headers())
+    secured.post(
+        "/api/notifications/settings",
+        json={"apprise": {"key": web._SECRET_MASK}},
+        headers=_auth_headers(),
+    )
     assert app.config["config"].cfg.notifications["apprise"]["key"] == "apprise-key-1"
 
 

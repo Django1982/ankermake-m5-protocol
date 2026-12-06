@@ -14,12 +14,16 @@ import logging
 import threading
 
 import pytest
+from test_security_validation import (
+    API_KEY,
+    _auth_headers,
+    _install_security_state,
+    _restore_security_state,
+)
 
 import web
 from cli.logfmt import ExitOnExceptionHandler
 from web import app
-
-from test_security_validation import API_KEY, _auth_headers, _install_security_state, _restore_security_state
 
 
 @pytest.fixture
@@ -57,8 +61,20 @@ def test_debug_log_viewer_serves_only_log_files(tmp_path):
         "c = web.app.test_client()\n"
         "print(c.get('/api/debug/logs/notes.txt').status_code, c.get('/api/debug/logs/ankerctl.log').status_code)\n"
     )
-    env = {**__import__("os").environ, "ANKERCTL_DEV_MODE": "true", "PYTHONPATH": str(root)}
-    out = subprocess.run([sys.executable, "-c", script], cwd=root, env=env, capture_output=True, text=True, timeout=60)
+    env = {
+        **__import__("os").environ,
+        "ANKERCTL_DEV_MODE": "true",
+        "PYTHONPATH": str(root),
+    }
+    out = subprocess.run(
+        [sys.executable, "-c", script],
+        check=False,
+        cwd=root,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
     assert out.returncode == 0, out.stderr[-2000:]
     assert out.stdout.split()[-2:] == ["400", "200"]
 
@@ -71,9 +87,8 @@ def test_ws_ctrl_rejects_boolean_quality():
 
 
 def test_internal_error_hides_exception_text(caplog):
-    with app.test_request_context():
-        with caplog.at_level(logging.ERROR):
-            body, status = web._internal_error(RuntimeError("/home/pi/secret/path failed"), "Snapshot failed")
+    with app.test_request_context(), caplog.at_level(logging.ERROR):
+        body, status = web._internal_error(RuntimeError("/home/pi/secret/path failed"), "Snapshot failed")
     assert status == 500
     assert "/home/pi" not in body["error"] and "ref" in body["error"]
     assert "/home/pi/secret/path failed" in caplog.text  # the detail goes to the log
@@ -104,8 +119,11 @@ def test_fingerprint_uses_a_domain_label():
         import hashlib
         import hmac
 
-        plain = hmac.new(app.secret_key if isinstance(app.secret_key, bytes) else app.secret_key.encode(),
-                         API_KEY.encode(), hashlib.sha256).hexdigest()[:32]
+        plain = hmac.new(
+            app.secret_key if isinstance(app.secret_key, bytes) else app.secret_key.encode(),
+            API_KEY.encode(),
+            hashlib.sha256,
+        ).hexdigest()[:32]
         assert web._api_key_fingerprint(API_KEY) != plain
 
 

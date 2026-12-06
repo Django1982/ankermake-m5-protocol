@@ -7,12 +7,15 @@ camera (stream, frame, unsaved snapshot, /video), never for anything else.
 """
 
 import pytest
+from test_security_validation import (
+    API_KEY,
+    _install_security_state,
+    _restore_security_state,
+)
 
 import cli.redact
 import web
 from web import app
-
-from test_security_validation import API_KEY, _install_security_state, _restore_security_state
 
 CAMERA_TOKEN = "camera-token-for-tests-0123456789"
 
@@ -35,10 +38,16 @@ def test_camera_token_opens_camera_reads(secured, path, monkeypatch):
     assert secured.get(f"{path}?camera_token={CAMERA_TOKEN}").status_code != 401
 
 
-@pytest.mark.parametrize("method, path", [
-    ("get", "/api/printers"), ("get", "/api/settings/mqtt"), ("post", "/api/printer/gcode"),
-    ("get", "/api/snapshot?save=1"), ("post", "/api/snapshot"),
-])
+@pytest.mark.parametrize(
+    "method, path",
+    [
+        ("get", "/api/printers"),
+        ("get", "/api/settings/mqtt"),
+        ("post", "/api/printer/gcode"),
+        ("get", "/api/snapshot?save=1"),
+        ("post", "/api/snapshot"),
+    ],
+)
 def test_camera_token_opens_nothing_else(secured, method, path):
     sep = "&" if "?" in path else "?"
     resp = getattr(secured, method)(f"{path}{sep}camera_token={CAMERA_TOKEN}")
@@ -107,6 +116,7 @@ def _fake_rest(calls, existing=True):
         if path.endswith("/flow"):
             return {"flow_id": "f1"}
         return {"type": "create_entry", "entry_id": "new"}
+
     return rest
 
 
@@ -114,9 +124,16 @@ def test_old_camera_entry_is_replaced_once(tmp_path, monkeypatch):
     svc = _ha_with_root(tmp_path)
     calls = []
     monkeypatch.setattr(svc, "_ha_rest_request", _fake_rest(calls))
-    monkeypatch.setattr(svc, "_ha_web_urls", lambda: ("http://x/stream?camera_token=t", "http://x/snap?camera_token=t"))
+    monkeypatch.setattr(
+        svc,
+        "_ha_web_urls",
+        lambda: ("http://x/stream?camera_token=t", "http://x/snap?camera_token=t"),
+    )
     svc._register_ha_mjpeg_camera()
-    assert ("DELETE", "/api/config/config_entries/entry/old") in calls and svc._ha_mjpeg_entry_id == "new"
+    assert (
+        "DELETE",
+        "/api/config/config_entries/entry/old",
+    ) in calls and svc._ha_mjpeg_entry_id == "new"
     calls.clear()
     svc._register_ha_mjpeg_camera()  # later reconnect: keep the current entry
     assert not any(m == "DELETE" for m, _ in calls) and svc._ha_mjpeg_entry_id == "old"

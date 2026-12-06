@@ -5,10 +5,14 @@ temporary file as soon as the route touches ``request.files``, long before confi
 8 MB check.  The Content-Length is now checked first.
 """
 
-from web import app
-import web.config
+from test_security_validation import (
+    API_KEY,
+    _install_security_state,
+    _restore_security_state,
+)
 
-from test_security_validation import API_KEY, _install_security_state, _restore_security_state
+import web.config
+from web import app
 
 
 def test_oversized_login_upload_rejected_before_parsing(tmp_path, monkeypatch):

@@ -9,11 +9,14 @@
 
 import flask
 import pytest
+from test_security_validation import (
+    API_KEY,
+    _install_security_state,
+    _restore_security_state,
+)
 
 import web
 from web import app
-
-from test_security_validation import API_KEY, _install_security_state, _restore_security_state
 
 
 @pytest.mark.parametrize(
@@ -21,7 +24,11 @@ from test_security_validation import API_KEY, _install_security_state, _restore_
     [
         ({}, False, False),
         ({"ANKERCTL_TRUST_PROXY": "true"}, True, True),
-        ({"ANKERCTL_TRUST_PROXY": "1", "FLASK_SESSION_COOKIE_SECURE": "false"}, False, True),
+        (
+            {"ANKERCTL_TRUST_PROXY": "1", "FLASK_SESSION_COOKIE_SECURE": "false"},
+            False,
+            True,
+        ),
         ({"FLASK_SESSION_COOKIE_SECURE": "True"}, True, False),
         ({"SESSION_COOKIE_SECURE": "YES"}, True, False),
         ({"FLASK_SESSION_COOKIE_SECURE": "garbage"}, False, False),
@@ -85,8 +92,11 @@ def test_untrusted_proxy_does_not_lock_out_every_client(secured, monkeypatch):
     xff = {"X-Forwarded-For": "198.51.100.4"}
     for _ in range(web._KEY_FAILURE_LIMIT + 2):
         secured.get("/api/printers", headers={**xff, "X-Api-Key": "wrong"}, environ_base=env)
-    ok = secured.get("/api/printers", headers={"X-Forwarded-For": "198.51.100.5", "X-Api-Key": API_KEY},
-                     environ_base=env)
+    ok = secured.get(
+        "/api/printers",
+        headers={"X-Forwarded-For": "198.51.100.5", "X-Api-Key": API_KEY},
+        environ_base=env,
+    )
     assert ok.status_code != 429
 
 
@@ -104,8 +114,12 @@ def test_setup_import_with_header_key_mints_no_session(secured, monkeypatch, tmp
 
     monkeypatch.setattr(web.config, "config_import", lambda *a, **k: None)
     data = {"login_file": (io.BytesIO(b"{}"), "login.json")}
-    resp = secured.post("/api/ankerctl/config/upload", data=data, headers={"X-Api-Key": API_KEY},
-                        content_type="multipart/form-data")
+    resp = secured.post(
+        "/api/ankerctl/config/upload",
+        data=data,
+        headers={"X-Api-Key": API_KEY},
+        content_type="multipart/form-data",
+    )
     assert resp.status_code < 500
     with secured.session_transaction() as sess:
         assert not sess.get("authenticated")

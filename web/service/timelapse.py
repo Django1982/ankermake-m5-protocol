@@ -307,7 +307,6 @@ class TimelapseService:
     def _enable_video_for_timelapse(self):
         """Start video streaming for timelapse capture if not already active."""
         import web
-        from web import app
         from web.lib.service import RunState, ServiceStoppedError
 
         vq = web.get_video_service(self._printer_index)

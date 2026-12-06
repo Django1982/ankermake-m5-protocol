@@ -42,9 +42,9 @@ def test_ordinary_windows_paths_are_accepted(install_dir):
         "C:\\ankerctl\r\ncalc",
         "C:\\ankerctl\x00",
         "C:\\tab\there",
-        r"ankerctl",            # not absolute
-        r"..\..\Windows",       # not absolute
-        r"C:relative",          # drive-relative
+        r"ankerctl",  # not absolute
+        r"..\..\Windows",  # not absolute
+        r"C:relative",  # drive-relative
         "",
         "   ",
     ],

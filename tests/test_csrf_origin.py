@@ -8,10 +8,13 @@ origin; WebSockets are authenticated before the upgrade.  Clients that send ``X-
 """
 
 import pytest
+from test_security_validation import (
+    API_KEY,
+    _install_security_state,
+    _restore_security_state,
+)
 
 from web import app
-
-from test_security_validation import API_KEY, _install_security_state, _restore_security_state
 
 TARGET = "/api/settings/timelapse"  # 400 for this payload once past the checks
 
@@ -39,7 +42,10 @@ def test_cookie_post_from_own_origin_passes(client):
     assert _post(client, Origin="http://localhost") == 400
 
 
-@pytest.mark.parametrize("site, status", [("same-site", 403), ("cross-site", 403), ("same-origin", 400), ("none", 400)])
+@pytest.mark.parametrize(
+    "site, status",
+    [("same-site", 403), ("cross-site", 403), ("same-origin", 400), ("none", 400)],
+)
 def test_sec_fetch_site_without_origin(client, site, status):
     assert _post(client, **{"Sec-Fetch-Site": site}) == status
 

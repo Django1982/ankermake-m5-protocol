@@ -57,7 +57,7 @@ def install() -> None:
             record = previous(*args, **kwargs)
             try:
                 message = record.getMessage()
-            except Exception:
+            except Exception:  # any failure here would break the caller's log call
                 return record  # leave malformed records to logging's own error handling
             cleaned = redact(message)
             if cleaned != message:

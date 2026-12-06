@@ -60,7 +60,8 @@ def _validate_types(safe):
         elif isinstance(value, (int, float)):
             number = value
         else:
-            raise ValueError(f"{field} must be a number")
+            # ValueError, not TypeError: callers map ValueError to an HTTP 400 for any bad field.
+            raise ValueError(f"{field} must be a number")  # noqa: TRY004
         if isinstance(number, float) and not math.isfinite(number):
             raise ValueError(f"{field} must be a finite number")
         safe[field] = number

@@ -13,7 +13,12 @@ def test_container_bind_address_comes_from_flask_host():
 
 def test_addon_secrets_are_password_fields_and_watchdog_follows_the_port():
     text = (ROOT / "hassio-addon" / "config.yaml").read_text(encoding="utf-8")
-    for field in ("flask_secret_key", "ankerctl_api_key", "apprise_key", "ha_mqtt_password"):
+    for field in (
+        "flask_secret_key",
+        "ankerctl_api_key",
+        "apprise_key",
+        "ha_mqtt_password",
+    ):
         assert f"  {field}: password?" in text
     assert "[PORT:4470]" in text
 

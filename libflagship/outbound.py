@@ -62,7 +62,11 @@ def check_untrusted_url(url: str, *, schemes=frozenset({"http", "https"})) -> st
     parts = _split(url, schemes)
     try:
         infos = socket.getaddrinfo(parts.hostname, parts.port, proto=socket.IPPROTO_TCP)
-    except (socket.gaierror, UnicodeError, ValueError) as exc:  # ValueError: invalid port
+    except (
+        socket.gaierror,
+        UnicodeError,
+        ValueError,
+    ) as exc:  # ValueError: invalid port
         raise BlockedURL(f"cannot resolve {parts.hostname!r}") from exc
     if not infos:
         raise BlockedURL(f"cannot resolve {parts.hostname!r}")

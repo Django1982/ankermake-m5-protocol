@@ -3,7 +3,6 @@ import queue
 import subprocess
 import tempfile
 import threading
-from urllib.parse import quote
 
 import cli.model
 
