@@ -56,7 +56,7 @@ class FakeBorrowServices:
         self._mqtt = mqtt
 
     @contextmanager
-    def borrow(self, name):
+    def borrow(self, name, timeout=None):
         assert name == "mqttqueue"
         yield self._mqtt
 

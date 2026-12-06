@@ -36,12 +36,22 @@ class Holdoff:
         return self.deadline is None or time.monotonic() > self.deadline
 
 
+# Consecutive start failures retry after 1, 2, 4, 8 and then at most 15 seconds, so an
+# unreachable broker or printer is not hammered every second; a successful start resets it.
+_START_RETRY_BASE_SEC = 1
+_START_RETRY_MAX_SEC = 15
+
+
 class ServiceError(Exception):
     pass
 
 
 class ServiceStoppedError(ServiceError):
     pass
+
+
+class ServiceUnavailableError(ServiceError):
+    """The service did not become ready within the caller's deadline (it keeps retrying)."""
 
 
 class ServiceSignal(Exception):
@@ -151,8 +161,16 @@ class Service(Thread):
         self._start_failure_count = 0
         self._start_failure_last_notice_at = 0.0
         self._start_failure_suppressed = False
+        self._start_retry_count = 0
 
-    def _log_start_failure(self, exc, *, retrying):
+    def _start_retry_delay(self, exc):
+        explicit = getattr(exc, "delay", None)
+        if explicit is not None:
+            return explicit
+        self._start_retry_count = getattr(self, "_start_retry_count", 0) + 1
+        return min(_START_RETRY_MAX_SEC, _START_RETRY_BASE_SEC * 2 ** (self._start_retry_count - 1))
+
+    def _log_start_failure(self, exc, *, retrying, delay=1):
         if isinstance(exc, TimeoutError):
             return
         if (not retrying) and isinstance(exc, ServiceStoppedError):
@@ -160,7 +178,8 @@ class Service(Thread):
 
         signature = (type(exc), str(exc), bool(retrying))
         now = time.monotonic()
-        action = "Retrying in 1 second." if retrying else "Shutting down service."
+        unit = "second" if delay == 1 else "seconds"
+        action = f"Retrying in {delay:g} {unit}." if retrying else "Shutting down service."
 
         if signature != self._start_failure_signature:
             self._start_failure_signature = signature
@@ -208,8 +227,9 @@ class Service(Thread):
             self.worker_start()
         except Exception as E:
             if self.wanted:
-                self._log_start_failure(E, retrying=True)
-                self._holdoff.reset(delay=getattr(E, "delay", 1))
+                delay = self._start_retry_delay(E)
+                self._log_start_failure(E, retrying=True, delay=delay)
+                self._holdoff.reset(delay=delay)
             else:
                 self._log_start_failure(E, retrying=False)
                 self.state = RunState.Stopped
@@ -346,12 +366,18 @@ class Service(Thread):
                 else:
                     self._handlers_dirty = True
 
-    def await_ready(self):
+    def await_ready(self, timeout=None):
+        """Block until the worker started. With ``timeout`` (seconds), raise
+        ServiceUnavailableError instead of waiting longer: a request must not hang while a
+        service keeps failing to start (issue #133). Without it, wait as long as it takes."""
+        deadline = None if timeout is None else time.monotonic() + max(0.0, float(timeout))
         # N-5: Use Event.wait instead of polling loop
         while True:
             log.debug(f"{self.name}: Awaiting ready ({self.state})")
             if not (self.running and self.wanted):
                 raise ServiceStoppedError(f"{self.name}: Waiting for stopped thread")
+            if deadline is not None and time.monotonic() >= deadline:
+                raise ServiceUnavailableError(f"{self.name}: not ready after {timeout:g} s")
 
             if self._ready_event.wait(timeout=0.4):
                 log.debug(f"{self.name}: Ready")
@@ -560,7 +586,7 @@ class ServiceManager:
                 # best-effort function.
                 pass
 
-    def get(self, name: str, ready=True) -> Service:
+    def get(self, name: str, ready=True, timeout=None) -> Service:
         if name not in self:
             raise KeyError(f"Requested unknown service {name!r}")
 
@@ -593,7 +619,9 @@ class ServiceManager:
 
         try:
             if ready:
-                svc.await_ready()   # OUTSIDE the lock
+                # OUTSIDE the lock; the deadline is passed only when given, so services
+                # with a plain await_ready() keep working.
+                svc.await_ready() if timeout is None else svc.await_ready(timeout=timeout)
 
             return svc
 
@@ -630,8 +658,9 @@ class ServiceManager:
                 svc.stop()
 
     @contextlib.contextmanager
-    def borrow(self, name: str):
-        svc = self.get(name)
+    def borrow(self, name: str, timeout=None):
+        """Borrow a ready service. ``timeout`` bounds the wait for readiness (see get())."""
+        svc = self.get(name) if timeout is None else self.get(name, timeout=timeout)
         try:
             yield svc
         finally:

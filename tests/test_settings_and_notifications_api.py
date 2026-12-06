@@ -76,7 +76,7 @@ def _install_app_state(cfg=None, mqtt=None, config_root=None):
     app.config["api_key"] = "secret-key-123456"
     app.config["login"] = True
     app.config["printer_index"] = 0
-    app.svc = SimpleNamespace(borrow=lambda name: _borrow_value(mqtt))
+    app.svc = SimpleNamespace(borrow=lambda name, timeout=None: _borrow_value(mqtt))
 
     return old, old_svc, cfg, mqtt
 

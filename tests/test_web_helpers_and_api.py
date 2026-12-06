@@ -74,7 +74,7 @@ class FakeServices:
         self.svcs = {}
 
     @contextmanager
-    def borrow(self, name):
+    def borrow(self, name, timeout=None):
         assert str(name).startswith("mqttqueue")
         yield self._mqtt
 

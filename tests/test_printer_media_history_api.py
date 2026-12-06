@@ -53,7 +53,7 @@ class FakeServices:
         self.svcs = {name: svc for name, svc in services.items() if svc is not None}
 
     @contextmanager
-    def borrow(self, name):
+    def borrow(self, name, timeout=None):
         yield self._services.get(name)
 
 
