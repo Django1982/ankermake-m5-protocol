@@ -51,7 +51,7 @@ services:
         required: false
     environment:
       ANKERCTL_MQTT_CA_CERT: /mqtt-certs/ca-cert.pem
-    command: ["/app/ankerctl.py", "webserver", "run", "--host", "0.0.0.0"]
+    command: ["/app/ankerctl.py", "webserver", "run"]  # bind address from FLASK_HOST (OPS-12)
     volumes:
       - ankerctl_vol:/home/ankerctl/.config/ankerctl
       - captures_vol:/captures

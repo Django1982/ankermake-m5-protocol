@@ -164,7 +164,7 @@ class FileUploadInfo:
         return cls(
             name=cls.sanitize_filename(os.path.basename(filename)),
             size=len(data),
-            md5=hashlib.md5(data).hexdigest(),
+            md5=hashlib.md5(data, usedforsecurity=False).hexdigest(),
             user_name=user_name,
             user_id=user_id,
             machine_id=machine_id,

@@ -123,6 +123,14 @@ class TimelapseService:
         if not target:
             return False
         try:
+            # Applies to values saved before validation existed, too (SEC-04).
+            target = web.timelapse_settings.confine_output_dir(
+                target, getattr(self._config_manager, "config_root", None)
+            )
+        except ValueError as err:
+            log.warning(f"Timelapse: refusing output directory {target!r}: {err}")
+            return False
+        try:
             os.makedirs(target, exist_ok=True)
         except OSError as err:
             log.warning(f"Timelapse: could not use output directory {target!r}: {err}")
@@ -299,7 +307,6 @@ class TimelapseService:
     def _enable_video_for_timelapse(self):
         """Start video streaming for timelapse capture if not already active."""
         import web
-        from web import app
         from web.lib.service import RunState, ServiceStoppedError
 
         vq = web.get_video_service(self._printer_index)
@@ -883,9 +890,8 @@ class TimelapseService:
         if host in {"0.0.0.0", "::"}:
             host = "127.0.0.1"
         port = os.getenv("FLASK_PORT") or "4470"
-        api_key = app.config.get("api_key")
-        # Pass the key via HTTP header so it never lands in ffmpeg's argv/URL
-        extra_headers = f"X-Api-Key: {api_key}\r\n" if api_key else None
+        # Authenticate to /video with the internal token, never the API key (SEC-08).
+        extra_headers = web._internal_video_header()
 
         # Snapshot the session: finish_capture() may end it while ffmpeg runs.
         with self._lock:
@@ -920,7 +926,6 @@ class TimelapseService:
                 frame_path,
                 host=host,
                 port=port,
-                api_key=api_key,
                 timeout=_SNAPSHOT_TIMEOUT,
                 for_timelapse=(effective_source == web.camera.CAMERA_SOURCE_PRINTER),
                 extra_headers=extra_headers,

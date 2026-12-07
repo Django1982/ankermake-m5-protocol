@@ -1,5 +1,8 @@
 import click
 import logging
+import threading
+
+import cli.redact
 
 
 class ColorFormatter(logging.Formatter):
@@ -38,12 +41,15 @@ class ExitOnExceptionHandler(logging.StreamHandler):
 
     def emit(self, record):
         super().emit(record)
-        if record.levelno == logging.CRITICAL:
+        # Exit the CLI on a critical error, but never inside a web request or service thread:
+        # SystemExit is not an Exception, so it would silently kill that thread (SEC-17).
+        if record.levelno == logging.CRITICAL and threading.current_thread() is threading.main_thread():
             raise SystemExit(127)
 
 
 def setup_logging(level=logging.INFO, log_dir=None):
     handlers = [ExitOnExceptionHandler()]
+    cli.redact.install()  # every record is redacted before any handler writes it (SEC-08)
 
     if log_dir:
         import os

@@ -71,6 +71,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Most fixes in this release come from the [doublegate fork](https://github.com/doublegate/ankermake-m5-protocol) (#129) by @doublegate, cherry-picked with their regression tests. Thanks!
 
+### Security
+Fixes for 17 issues reported privately in [GHSA-x4qf-467w-vfcp](https://github.com/Django1982/ankermake-m5-protocol/security/advisories/GHSA-x4qf-467w-vfcp) by @doublegate (one critical, seven high). Everyone running ankerctl reachable by other people or devices should upgrade.
+ - Critical: stored and reflected XSS through filament profiles, printer data and error messages; all values escaped, no inline handlers, filament fields validated server-side, CSP `script-src 'self'` with `object-src`, `base-uri`, `frame-ancestors` and `form-action`, proxied preview images sniffed, size-capped and sandboxed
+ - High: cross-site request forgery and WebSocket hijacking from other hosts of the same site; writes and WebSocket handshakes need a matching `Origin`, WebSockets authenticate before the upgrade
+ - High: server-side request forgery and local file reads through preview images, external cameras, Home Assistant and Apprise; one outbound validator, redirects re-checked, ffmpeg `-protocol_whitelist`, local attachments only from the temporary directory
+ - High: timelapse output directory anywhere on the host; confined to the captures directory, symlinks resolved
+ - High: unauthenticated reads; with an API key set, `/api/` reads are denied by default except `/api/health` and `/api/version`
+ - High: unbounded login-file uploads; size-checked before parsing
+ - High: command injection in the generated Windows launcher; strict path validation, every use quoted
+ - High: API key exposure in logs, the console view, camera URLs and ffmpeg arguments; redacted everywhere, internal readers use a per-process token, Home Assistant's camera uses a new camera-only token
+ - Medium: session cookie `Secure` behind HTTPS proxies (`ANKERCTL_TRUST_PROXY`), unthrottled key guessing (10 per minute per client) and API-URL keys minting sessions, service reload on GET (now token-gated), printer state before authentication, the server-side "open in editor" action, mid-print motion-guard bypasses, notification template format specifiers, plaintext secrets in settings responses, optional TLS for Home Assistant MQTT
+ - Low: secret files briefly created with the default umask, a world-readable offline broker key, `docker-import.sh` without TLS verification, exception text in 500 responses, the debug log viewer serving non-log files, the Docker command overriding `FLASK_HOST`
+
+### Upgrade notes
+ - Every browser signs in once more after the upgrade (sessions are bound to the API key in force)
+ - Behind a reverse proxy that is the only way in, set `ANKERCTL_TRUST_PROXY=true`; without it the key lockout cannot tell clients apart and stays off with a warning
+ - Scripts that read the API without a key now get 401 when a key is configured; send `X-Api-Key`
+ - A key in an `/api/` URL authorizes that request only; browsers sign in with `/?apikey=...`
+ - Home Assistant: the MJPEG camera entry from an older version is replaced once, so its URLs carry the camera token instead of the API key
+
 ### Data loss and memory
  - History and filament databases were deleted on any `DatabaseError`, including transient ones such as "database is locked". Only real corruption now moves a file aside, and it is quarantined instead of deleted
  - Slicer uploads used memory and time growing quadratically with file size (a 50 MiB upload peaked at ~7.4x its size in RAM); uploads are now streamed and chunked linearly (~1x)

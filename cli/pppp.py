@@ -1,5 +1,5 @@
 import json
-import random
+import secrets
 import time
 import uuid
 import logging as log
@@ -297,7 +297,7 @@ def _pppp_send_file_handshake(api, fui, reply_timeout=2.0):
         "uuid": file_uuid,
         "device": "ankerctl",
         "flag": 0,
-        "random": random.getrandbits(64),
+        "random": secrets.randbits(64),
         "timeout": 40,
         "total_timeout": 120,
     }

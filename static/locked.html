@@ -1,0 +1,28 @@
+{% import "macro.html" as macro -%}
+<!DOCTYPE html>
+<html data-bs-theme="dark" lang="en">
+
+<head>
+    <meta charset="utf-8" />
+    <meta content="width=device-width, initial-scale=1" name="viewport" />
+    <title>ankerctl: sign in</title>
+    <link rel="icon" href="{{ url_for('static', filename='img/logo.svg') }}">
+    {{ macro.static_css("vendor/bootstrap-5.3.0-alpha3-dist/css/bootstrap.min.css") }}
+    {{ macro.static_css("ankersrv.css") }}
+</head>
+
+<body>
+    <main class="container py-5" style="max-width: 40rem">
+        <h1 class="h3 mb-3">ankerctl is protected by an API key</h1>
+        <p>This browser has not signed in yet, so printer and account details are hidden.</p>
+        <p>To sign in, open this page once with your API key in the address:</p>
+        <pre class="bg-body-tertiary p-3 rounded"><code>{{ request.host_url }}?apikey=YOUR_API_KEY</code></pre>
+        <p class="text-body-secondary small mb-0">
+            The key is the <code>ANKERCTL_API_KEY</code> setting of this server. After the first visit
+            the browser stays signed in (the session lasts a year and is renewed on every visit) and the
+            key is removed from the address bar.
+        </p>
+    </main>
+</body>
+
+</html>

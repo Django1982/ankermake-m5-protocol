@@ -9,7 +9,7 @@ from libflagship.util import enhex
 
 def calc_check_code(sn, mac):
     input = f"{sn}+{sn[-4:]}+{mac}"
-    return hashlib.md5(input.encode()).hexdigest()
+    return hashlib.md5(input.encode(), usedforsecurity=False).hexdigest()
 
 
 # new v2 "security code"
@@ -61,7 +61,7 @@ def gen_rand_seed(mac):
     txtbuf = str(1000 - suffix) + str(rnd)
 
     sec_ts = "01%d" % rnd
-    sec_code = hashlib.md5(txtbuf.encode()).hexdigest().upper().encode()
+    sec_code = hashlib.md5(txtbuf.encode(), usedforsecurity=False).hexdigest().upper().encode()
 
     return sec_ts, sec_code
 

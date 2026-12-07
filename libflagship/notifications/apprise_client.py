@@ -1,11 +1,32 @@
 import logging as log
 import os
+import re
 import tempfile
 from urllib.parse import urlparse
 
 import requests
 
+from ..outbound import BlockedURL, check_configured_url, check_untrusted_url
 from .events import EVENT_ENV_OVERRIDES, EVENT_TITLES
+
+# Attachments are snapshots ankerctl writes to the temp directory, or printer preview URLs.
+_ATTACHMENT_MAX_BYTES = 10 * 1024 * 1024
+_TEMPLATE_FIELD_RE = re.compile(r"(?<!\{)\{([A-Za-z_][A-Za-z0-9_]*)\}(?!\})")
+
+
+def _allowed_local_attachment(path):
+    """Only files under the temporary directory may be attached (SEC-03).
+
+    Anything else (for example the account config) must never be readable through a
+    notification, whatever string reaches this boundary.
+    """
+    real = os.path.realpath(os.path.expanduser(str(path)))
+    base = os.path.realpath(tempfile.gettempdir())
+    try:
+        inside = os.path.commonpath([real, base]) == base
+    except ValueError:  # different drives on Windows
+        return False
+    return inside and os.path.isfile(real)
 
 DEFAULT_TIMEOUT = 10
 
@@ -168,7 +189,11 @@ class AppriseClient:
         if not template:
             return self._fallback_template(event, payload)
         data = payload if isinstance(payload, dict) else {}
-        return template.format_map(SafeDict(data))
+        # Plain {name} substitution only (SEC-14): str.format_map also honours format specs
+        # ("{f:999999999}" allocates gigabytes) and attribute/index lookups on the values.
+        return _TEMPLATE_FIELD_RE.sub(
+            lambda m: str(data[m.group(1)]) if m.group(1) in data else m.group(0), template
+        )
 
     def send(self, event, payload=None, title=None, body=None, attachments=None):
         if not self.is_enabled():
@@ -216,6 +241,12 @@ class AppriseClient:
         url = self._notify_url()
         if not url:
             return False, "Apprise server URL or key missing"
+        try:
+            # The operator's Apprise server may be on the LAN or this host, but only over
+            # http(s) and never a link-local/metadata address (SEC-03).
+            check_configured_url(url, schemes={"http", "https"})
+        except BlockedURL as err:
+            return False, f"Apprise server URL refused: {err}"
 
         tag = self._settings.get("tag")
         if isinstance(tag, str):
@@ -230,14 +261,14 @@ class AppriseClient:
             attach_result = self._post_with_attachments(url, title, body, tag_value, attach)
             if attach_result is not None:
                 return attach_result
+            # Every attachment was refused: send the text alone. The raw URLs and paths must
+            # never reach the Apprise server, which would fetch them itself.
 
         payload = {"title": title, "body": body}
         if tag_value:
             payload["tag"] = tag_value
-        if attach:
-            payload["attach"] = attach
         try:
-            response = requests.post(url, json=payload, timeout=self._timeout)
+            response = requests.post(url, json=payload, timeout=self._timeout, allow_redirects=False)
         except requests.RequestException as err:
             log.warning(f"Apprise request failed: {err}")
             return False, str(err)
@@ -256,23 +287,34 @@ class AppriseClient:
                     continue
                 if _is_url(item):
                     try:
-                        response = requests.get(item, stream=True, timeout=self._timeout)
+                        check_untrusted_url(item)  # public http(s) only (SEC-03)
+                        response = requests.get(item, stream=True, timeout=self._timeout, allow_redirects=False)
                         response.raise_for_status()
+                    except BlockedURL as err:
+                        log.warning(f"Apprise attachment refused: {err}")
+                        continue
                     except requests.RequestException as err:
                         log.warning(f"Apprise attachment download failed: {item} ({err})")
                         continue
 
                     suffix = os.path.splitext(urlparse(item).path)[1]
                     temp_file = tempfile.NamedTemporaryFile(delete=False, suffix=suffix)
+                    temp_paths.append(temp_file.name)  # removed in finally, even if the download fails
+                    written = 0
                     try:
                         for chunk in response.iter_content(chunk_size=8192):
                             if chunk:
+                                written += len(chunk)
+                                if written > _ATTACHMENT_MAX_BYTES:
+                                    break
                                 temp_file.write(chunk)
                     finally:
                         temp_file.close()
                         response.close()
+                    if written > _ATTACHMENT_MAX_BYTES:
+                        log.warning("Apprise attachment too large; skipped")
+                        continue
 
-                    temp_paths.append(temp_file.name)
                     filename = _attachment_name_from_url(item)
                     fp = open(temp_file.name, "rb")
                     file_handles.append(fp)
@@ -280,8 +322,8 @@ class AppriseClient:
                     attach_index += 1
                 else:
                     path = os.path.expanduser(item)
-                    if not os.path.isfile(path):
-                        log.warning(f"Apprise attachment not found: {item}")
+                    if not _allowed_local_attachment(path):
+                        log.warning("Apprise attachment refused: only temporary files may be attached")
                         continue
                     fp = open(path, "rb")
                     file_handles.append(fp)
@@ -295,7 +337,7 @@ class AppriseClient:
             if tag:
                 data["tag"] = tag
 
-            response = requests.post(url, data=data, files=files, timeout=self._timeout)
+            response = requests.post(url, data=data, files=files, timeout=self._timeout, allow_redirects=False)
             return self._parse_response(response)
         except requests.RequestException as err:
             log.warning(f"Apprise request failed: {err}")

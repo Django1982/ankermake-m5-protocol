@@ -381,8 +381,8 @@ class AppriseNotifier:
                     temp_path,
                     host=host,
                     port=port,
-                    api_key=app.config.get("api_key"),
                     timeout=_SNAPSHOT_TIMEOUT,
+                    extra_headers=web._internal_video_header(),
                     scale=(width, height),
                 )
                 if os.path.exists(temp_path) and os.path.getsize(temp_path) > 0:
