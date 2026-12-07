@@ -70,6 +70,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Security
  - Without an API key, requests for public host names are refused (DNS rebinding). IP addresses and local names (`.local`, `.lan`, `.fritz.box`, `.ts.net`, …) keep working; list other names in `ANKERCTL_ALLOWED_HOSTS` or set an API key
 
+### Fixed
+ - Requests that need MQTT no longer hang while the MQTT service cannot start (for example, the AnkerMake broker is unreachable): they answer 503 after 5 seconds instead of holding a server thread. An upload with "print" is refused with a message to upload without printing and start the print on the printer; upload-only is unaffected. Failed service starts back off (1, 2, 4, 8, then 15 s) instead of retrying every second (#133)
+
 ## [1.12.0] - 2026-12-07
 
 Most fixes in this release come from the [doublegate fork](https://github.com/doublegate/ankermake-m5-protocol) (#129) by @doublegate, cherry-picked with their regression tests. Thanks!

@@ -189,7 +189,7 @@ def test_filetransfer_send_file_happy_path(monkeypatch):
     old_config = app.config.get("config")
     old_printer_index = app.config.get("printer_index")
     old_pppp_dump = app.config.get("pppp_dump")
-    app.svc = SimpleNamespace(borrow=lambda name: _borrow_value(mqtt))
+    app.svc = SimpleNamespace(borrow=lambda name, timeout=None: _borrow_value(mqtt))
     app.config["config"] = FakeConfigManager(_config())
     app.config["printer_index"] = 0
     app.config["pppp_dump"] = None

@@ -98,7 +98,7 @@ class _Services:
         self.svcs = {}
 
     @contextmanager
-    def borrow(self, name):
+    def borrow(self, name, timeout=None):
         yield self._mqtt
 
 

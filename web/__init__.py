@@ -266,7 +266,7 @@ import libflagship.logincache
 from libflagship.notifications import AppriseClient
 from libflagship.pppp import P2PSubCmdType
 
-from web.lib.service import ServiceManager, RunState, ServiceStoppedError
+from web.lib.service import ServiceManager, RunState, ServiceStoppedError, ServiceUnavailableError
 
 import web.config
 import web.camera
@@ -918,12 +918,28 @@ def _pppp_service_candidates(printer_index=None):
     return candidates
 
 
+# How long a web request waits for the MQTT service to become ready. Without a deadline a
+# request hangs for as long as the broker is unreachable (issue #133); 503 is the honest answer.
+MQTT_REQUEST_WAIT_SEC = 5.0
+
+_REQUEST_DEFAULT = object()
+
+
 @contextmanager
-def borrow_mqtt(printer_index=None):
+def borrow_mqtt(printer_index=None, timeout=_REQUEST_DEFAULT):
+    """Borrow the printer's MQTT service.
+
+    Inside a web request the wait for readiness is bounded by MQTT_REQUEST_WAIT_SEC and ends
+    in ServiceUnavailableError (turned into a 503 by the error handler below); background
+    callers keep waiting as before unless they pass a timeout.
+    """
+    if timeout is _REQUEST_DEFAULT:
+        timeout = MQTT_REQUEST_WAIT_SEC if has_request_context() else None
     last_error = None
     for name in _mqtt_service_candidates(printer_index):
         try:
-            with app.svc.borrow(name) as mqtt:
+            borrowed = app.svc.borrow(name) if timeout is None else app.svc.borrow(name, timeout=timeout)
+            with borrowed as mqtt:
                 if mqtt is None:
                     continue
                 yield mqtt
@@ -934,6 +950,15 @@ def borrow_mqtt(printer_index=None):
     if last_error is not None:
         raise last_error
     yield None
+
+
+@app.errorhandler(ServiceUnavailableError)
+def _service_unavailable(err):
+    log.warning(f"Request needed a service that is not ready: {err}")
+    return {
+        "error": "The printer's MQTT connection is not available right now, so status and "
+        "controls cannot be used. ankerctl keeps reconnecting; try again shortly."
+    }, 503
 
 
 @contextmanager
@@ -3553,9 +3578,22 @@ def app_api_files_local():
     # Upload-only requests are harmless during a print; only block requests
     # that would start a new print on top of the active job.
     if not no_act:
-        with borrow_mqtt(printer_index) as mqtt:
-            if mqtt.is_printing or mqtt.has_pending_print_start or mqtt.is_preparing_print:
-                return {"error": "Printer is already busy with another print job"}, 409
+        try:
+            with borrow_mqtt(printer_index) as mqtt:
+                if mqtt is None:
+                    raise ServiceUnavailableError("no MQTT service for this printer")
+                if mqtt.is_printing or mqtt.has_pending_print_start or mqtt.is_preparing_print:
+                    return {"error": "Printer is already busy with another print job"}, 409
+        except ServiceUnavailableError as err:
+            log.warning(f"Upload with print refused: {err}")
+            # Shown by slicers such as PrusaSlicer and OrcaSlicer.
+            cli.util.http_abort(
+                503,
+                "Print not started: the printer's status is unavailable (no MQTT connection), "
+                "so ankerctl cannot check that the printer is idle.\n"
+                "\n"
+                "Upload the file without printing and start it on the printer.",
+            )
 
     with app.config["config"].open() as cfg:
         rate_limit_mbps, rate_limit_source = cli.util.resolve_upload_rate_mbps_with_source(cfg)
