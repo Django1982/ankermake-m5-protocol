@@ -67,6 +67,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+ - Without an API key, requests for public host names are refused (DNS rebinding). IP addresses and local names (`.local`, `.lan`, `.fritz.box`, `.ts.net`, …) keep working; list other names in `ANKERCTL_ALLOWED_HOSTS` or set an API key
+
 ## [1.12.0] - 2026-12-07
 
 Most fixes in this release come from the [doublegate fork](https://github.com/doublegate/ankermake-m5-protocol) (#129) by @doublegate, cherry-picked with their regression tests. Thanks!

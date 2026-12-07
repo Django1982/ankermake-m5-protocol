@@ -353,6 +353,7 @@ ankerctl is configured through environment variables. For Docker deployments, co
 | `UPLOAD_RATE_MBPS` | `10` | Upload speed to printer in Mbit/s (choices: 5, 10, 25, 50, 100) |
 | **Security** | | |
 | `ANKERCTL_API_KEY` | *(unset)* | API key for write-operation authentication |
+| `ANKERCTL_ALLOWED_HOSTS` | *(empty)* | Without an API key only IP addresses and local host names are accepted (DNS rebinding protection). Comma-separated list of further names |
 | `ANKERCTL_TRUST_PROXY` | `false` | Trust one reverse-proxy hop (`X-Forwarded-For`, `-Proto`, `-Host`). Set it when a proxy such as Caddy or nginx is the only way in: the session cookie is then `Secure` by default and the wrong-key lockout (10 per minute) can tell clients apart |
 | `ANKERCTL_CAMERA_TOKEN` | *(generated)* | Camera-only credential for clients that can only use a URL, such as Home Assistant's MJPEG camera. Generated into `camera_token.key` in the config directory when unset |
 | `FLASK_SESSION_COOKIE_SECURE` | *(follows `ANKERCTL_TRUST_PROXY`)* | Force the session cookie's `Secure` flag on or off |
