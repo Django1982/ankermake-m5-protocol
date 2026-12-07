@@ -4103,8 +4103,8 @@ def app_api_settings_filament_service_advanced_open():
 _UNSAFE_GCODES = {("G", n) for n in (0, 1, 2, 3, 28, 29, 90, 91, 92)} | {("M", n) for n in (18, 84, 112, 502)}
 # Optional line number, then the command letter and number; Marlin accepts zero padding
 # (G01) and no space before the first parameter (G1X10), so match on the parsed code (SEC-13).
-_GCODE_COMMAND_RE = re.compile(r"^\s*(?:N\s*\d+\s*)?([GM])0*(\d+)(?:\.0+)?(?![\d.])(.*)$", re.IGNORECASE)
-_GCODE_PAREN_COMMENT_RE = re.compile(r"\([^)]*\)")
+_GCODE_COMMAND_RE = re.compile(r"^\s*(?:N\s*\d+\s*)?([GM])(\d+)(?:\.0+)?(?![\d.])(.*)$", re.IGNORECASE)
+_GCODE_PAREN_COMMENT_RE = re.compile(r"\([^()]*\)")
 _M420_DISABLE_RE = re.compile(r"S\s*[+-]?(?:0+(?:\.0*)?|\.0+)(?![\d.])", re.IGNORECASE)
 
 
