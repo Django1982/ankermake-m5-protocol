@@ -584,7 +584,7 @@ def test_filetransfer_notify_upload_swallow_and_error_paths(monkeypatch):
     old_config = app.config.get("config")
     old_printer_index = app.config.get("printer_index")
     old_pppp_dump = app.config.get("pppp_dump")
-    app.svc = SimpleNamespace(borrow=lambda name: _borrow(mqtt))
+    app.svc = SimpleNamespace(borrow=lambda name, timeout=None: _borrow(mqtt))
     app.config["config"] = FakeConfigManager(_config())
     app.config["printer_index"] = 0
     app.config["pppp_dump"] = None

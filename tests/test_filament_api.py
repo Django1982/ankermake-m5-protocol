@@ -55,7 +55,7 @@ class FakeServices:
         self.svcs = dict(self._services)
 
     @contextmanager
-    def borrow(self, name):
+    def borrow(self, name, timeout=None):
         if name not in self._services:
             raise KeyError(name)
         yield self._services[name]

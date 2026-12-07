@@ -76,7 +76,7 @@ class FakeServices:
         yield from self._streams.get(name, [])
 
     @contextmanager
-    def borrow(self, name):
+    def borrow(self, name, timeout=None):
         yield self._borrowed.get(name)
 
 
@@ -582,7 +582,7 @@ def test_dev_debug_routes_register_and_dispatch(monkeypatch):
         )
         mqtt_name = web_module.mqtt_service_name(0)
         services = SimpleNamespace(
-            borrow=lambda name: _borrow_debug(mqtt if name == mqtt_name else None),
+            borrow=lambda name, timeout=None: _borrow_debug(mqtt if name == mqtt_name else None),
             svcs={mqtt_name: mqtt, "pppp": pppp},
             refs={mqtt_name: 1, "pppp": 0},
         )
@@ -710,7 +710,7 @@ def test_debug_simulate_lifecycle_blocked_while_printing(monkeypatch):
             simulate_event=lambda event_type, payload: simulated.append((event_type, payload)),
         )
         app.svc = SimpleNamespace(
-            borrow=lambda name: _borrow_debug(mqtt if name == mqtt_name else None),
+            borrow=lambda name, timeout=None: _borrow_debug(mqtt if name == mqtt_name else None),
             svcs={mqtt_name: mqtt},
             refs={mqtt_name: 1},
         )
@@ -753,7 +753,7 @@ def test_debug_state_uses_requested_printer_index(monkeypatch):
             web_module.mqtt_service_name(1): mqtt_one,
         }
         app.svc = SimpleNamespace(
-            borrow=lambda name: _borrow_debug(borrowed.get(name)),
+            borrow=lambda name, timeout=None: _borrow_debug(borrowed.get(name)),
             svcs={name: svc for name, svc in borrowed.items()},
             refs={name: 1 for name in borrowed},
         )
