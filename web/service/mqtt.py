@@ -285,6 +285,8 @@ class MqttQueue(Service):
         self._last_progress = None
         self._last_progress_bucket = None
         self._last_interval = None
+        self._last_elapsed = None
+        self._last_remaining = None
         self._last_filename = None
         self._last_task_id = None
         self._failure_sent = False
@@ -1049,6 +1051,7 @@ class MqttQueue(Service):
 
             for obj in body:
                 self._handle_z_offset_update(obj)
+                self._track_print_times(obj)
                 # Override total_layer with GCode header value when available
                 if (
                     isinstance(obj, dict)
@@ -1163,6 +1166,17 @@ class MqttQueue(Service):
             if isinstance(value, str) and value.strip():
                 return value.strip()
         return None
+
+    def _track_print_times(self, payload):
+        """Keep elapsed/remaining seconds from print status messages (ct=1001)."""
+        if not isinstance(payload, dict) or payload.get("commandType") != 1001:
+            return
+        elapsed = self._extract_time(payload, ("totalTime", "elapsed", "elapsedTime"))
+        remaining = self._extract_time(payload, ("time", "remainTime", "remaining", "remainingTime"))
+        if elapsed is not None:
+            self._last_elapsed = elapsed
+        if remaining is not None:
+            self._last_remaining = remaining
 
     @staticmethod
     def _extract_time(payload, keys):
@@ -1972,6 +1986,8 @@ class MqttQueue(Service):
                 "preparing": self.is_preparing_print,
                 "started_at": self._print_started_at,
                 "last_progress": self._last_progress,
+                "elapsed": getattr(self, "_last_elapsed", None),
+                "remaining": getattr(self, "_last_remaining", None),
                 "last_filename": self._last_filename,
                 "last_task_id": self._last_task_id,
                 "failure_sent": self._failure_sent,

@@ -379,6 +379,7 @@ came from endpoints silently falling back to the global active index instead of 
 
 | Method | Path | Auth Required | Description |
 |--------|------|--------------|-------------|
+| `GET` | `/api/printer`, `/api/job` | Yes | OctoPrint-compatible status for dashboards (`web/octoprint.py`); `/api/printer` answers 409 while the printer is silent |
 | `POST` | `/api/printer/gcode` | Yes | Send GCode; JSON body `{"gcode": "G28"}`. Motion/mesh-disabling commands (`G0/G1/G2/G3/G28/G29/G90/G91/G92/M18/M84`, `M420 S0`) blocked while printing (409). |
 | `POST` | `/api/printer/home` | Yes | Home an axis; JSON body `{"axis": "all"\|"xy"\|"z"}`; blocked while printing (409) |
 | `POST` | `/api/printer/control` | Yes | Print state control; JSON body `{"value": N}` — see Print Control Values below. `value=0` (restart) additionally 409s if there is no active/pending print to restart. |

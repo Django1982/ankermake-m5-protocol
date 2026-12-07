@@ -68,6 +68,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+ - OctoPrint-compatible `GET /api/printer` and `GET /api/job` (state, temperatures, job progress) for print-farm dashboards
  - Five AnkerMake PLA+ filament profiles; added once to existing stores (#115, @meowteusz)
 
 ### Security
