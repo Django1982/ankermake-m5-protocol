@@ -271,6 +271,7 @@ from web.lib.service import ServiceManager, RunState, ServiceStoppedError, Servi
 import web.config
 import web.camera
 import web.hosts
+import web.octoprint
 import web.platform
 import web.timelapse_settings
 import web.util
@@ -4834,6 +4835,27 @@ def app_api_printer_settings_summary():
         return {"error": str(exc)}, 504
     except ConnectionError as exc:
         return {"error": str(exc)}, 503
+
+
+def _octoprint_status():
+    """(state, online) of the requested printer without waiting for its MQTT service."""
+    mqtt = get_mqtt_service(_requested_printer_index())
+    if mqtt is None or not web.octoprint.is_online(mqtt.last_message_time):
+        return {}, False
+    return mqtt.get_state(), True
+
+
+@app.get("/api/printer")
+def app_api_octoprint_printer():
+    state, online = _octoprint_status()
+    if not online:
+        return {"error": "Printer is not operational"}, 409
+    return web.octoprint.printer_payload(state, online)
+
+
+@app.get("/api/job")
+def app_api_octoprint_job():
+    return web.octoprint.job_payload(*_octoprint_status())
 
 
 @app.get("/api/printer/runtime-state")
