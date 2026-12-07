@@ -545,3 +545,41 @@ def test_config_login_warns_when_password_passed_positionally(monkeypatch, caplo
     assert result.exit_code == 0
     assert imported == [{"auth_token": "abc"}]
     assert any("shell history" in record.message for record in caplog.records)
+
+
+# --- T-02.5-09 (BUG-24): CLI error paths -----------------------------------
+
+
+def _cli_env(monkeypatch):
+    monkeypatch.setattr("ankerctl.cli.config.configmgr", lambda: FakeConfigContext(printers=[]))
+    monkeypatch.setattr("ankerctl.cli.logfmt.setup_logging", lambda level, log_dir=None: None)
+
+
+def test_config_login_reports_unknown_api_error_without_crashing(monkeypatch, caplog):
+    import logging
+
+    import libflagship.httpapi
+
+    _cli_env(monkeypatch)
+
+    def failing_login(email, password, region, insecure, captcha_id=None, captcha_answer=None):
+        raise libflagship.httpapi.APIError("API error", json={"code": 26006, "msg": "bad password"})
+
+    monkeypatch.setattr("ankerctl.cli.config.fetch_config_by_login", failing_login)
+    monkeypatch.setattr("ankerctl.getpass.getpass", lambda prompt="": "pw")
+
+    with caplog.at_level(logging.CRITICAL):
+        result = CliRunner().invoke(ankerctl.main, ["config", "login", "DE", "user@example.com"])
+
+    assert not isinstance(result.exception, UnboundLocalError), result.exception
+    assert any("Unknown login error" in r.getMessage() and "26006" in r.getMessage() for r in caplog.records)
+
+
+def test_config_decode_and_import_exit_cleanly_when_no_login_file_is_found(monkeypatch):
+    _cli_env(monkeypatch)
+    monkeypatch.setattr("ankerctl._find_login_file", lambda: None)
+
+    for command in ("decode", "import"):
+        result = CliRunner().invoke(ankerctl.main, ["config", command])
+        assert not isinstance(result.exception, AttributeError), (command, result.exception)
+        assert result.exit_code == 1, (command, result.exit_code, result.exception)

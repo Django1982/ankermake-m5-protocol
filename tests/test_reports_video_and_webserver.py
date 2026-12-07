@@ -485,3 +485,62 @@ def test_register_services_replaces_legacy_video_and_pppp_entries_for_multi_prin
     assert fake_manager.svcs["pppp:1"].label == "pppp-1"
     assert fake_manager.svcs["mqttqueue:0"].start_calls == 1
     assert fake_manager.svcs["mqttqueue:1"].start_calls == 1
+
+
+def _fake_mqtt_client(disconnects):
+    return SimpleNamespace(_mqtt=SimpleNamespace(disconnect=lambda: disconnects.append(True)))
+
+
+def test_read_bed_leveling_grid_disconnects_mqtt_client_on_success(tmp_path, monkeypatch):
+    """The short-lived MQTT connection is closed after the read (BUG-17)."""
+    manager = FakeConfigManager(_base_config(), config_root=tmp_path)
+    old_values, old_svc = _install_app_state(config=manager, printer_index=0, insecure=False)
+    disconnects = []
+
+    monkeypatch.setattr("web._log_dir", str(tmp_path))
+    monkeypatch.setattr("cli.mqtt.mqtt_open", lambda config, printer_index, insecure: _fake_mqtt_client(disconnects))
+    monkeypatch.setattr(
+        "cli.mqtt.mqtt_gcode_dump",
+        lambda client, gcode, collect_window=4.0: [{"resData": "BL-Grid-0 -0.1 0.1\n"}],
+    )
+
+    try:
+        data, err = _read_bed_leveling_grid()
+    finally:
+        _restore_app_state(old_values, old_svc)
+
+    assert err is None
+    assert disconnects == [True]
+
+
+def test_read_bed_leveling_grid_disconnects_mqtt_client_on_dump_failure(tmp_path, monkeypatch):
+    manager = FakeConfigManager(_base_config(), config_root=tmp_path)
+    old_values, old_svc = _install_app_state(config=manager, printer_index=0, insecure=False)
+    disconnects = []
+
+    def failing_dump(client, gcode, collect_window=4.0):
+        raise TimeoutError("no reply")
+
+    monkeypatch.setattr("cli.mqtt.mqtt_open", lambda config, printer_index, insecure: _fake_mqtt_client(disconnects))
+    monkeypatch.setattr("cli.mqtt.mqtt_gcode_dump", failing_dump)
+
+    try:
+        data, err = _read_bed_leveling_grid()
+    finally:
+        _restore_app_state(old_values, old_svc)
+
+    assert data is None
+    assert err[1] == 503
+    assert disconnects == [True]
+
+
+def test_packet_writer_close_closes_its_file(tmp_path):
+    from libflagship.pktdump import PacketWriter
+
+    writer = PacketWriter.open(str(tmp_path / "dump.txt"))
+    writer.tx(b"\x01", ("127.0.0.1", 32108))
+    writer.close()
+    writer.close()  # idempotent
+
+    assert writer.fd.closed
+    assert "TX 127.0.0.1:32108 01" in (tmp_path / "dump.txt").read_text()

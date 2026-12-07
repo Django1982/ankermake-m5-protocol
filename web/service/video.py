@@ -111,12 +111,23 @@ class VideoQueue(Service):
         self.persistent = self._video_requested()
 
     def set_light_control_enabled(self, enabled):
-        self.light_control_enabled = bool(enabled)
-        self._sync_persistent_state()
-        if self.light_control_enabled:
+        with self._lock:
+            self.light_control_enabled = bool(enabled)
+            self._sync_persistent_state()
+        if enabled:
             self.start()
         else:
             self._stop_if_unrequested()
+
+    @staticmethod
+    def _pppp_api_token(pppp):
+        """Identify the current PPPP connection.
+
+        id() of the API object is not enough: CPython reuses addresses, so a
+        new connection can look like the old one and the frame handler is
+        never re-registered.
+        """
+        return (id(getattr(pppp, "_api", None)), getattr(pppp, "connection_generation", None))
 
     def _recovery_state_details(self, pppp=None):
         pppp = pppp if pppp is not None else getattr(self, "pppp", None)
@@ -317,7 +328,7 @@ class VideoQueue(Service):
                 self.pppp.await_ready()
             except ServiceStoppedError:
                 try:
-                    app.svc.put(self._pppp_service_name())
+                    app.svc.put(self._pppp_service_name(), self.pppp)
                 except Exception:
                     pass
                 self._pppp_ref_held = False
@@ -504,7 +515,7 @@ class VideoQueue(Service):
                 )
                 self._awaiting_pppp_recycle = True
                 self._pppp_recycle_requested_at = time.monotonic()
-                app.svc.put(self._pppp_service_name())
+                app.svc.put(self._pppp_service_name(), self.pppp)
                 self._pppp_ref_held = False
 
             self.pppp = None
@@ -543,7 +554,7 @@ class VideoQueue(Service):
             self.api_id = None
             return
 
-        self.api_id = id(self.pppp._api)
+        self.api_id = self._pppp_api_token(self.pppp)
 
         with self.pppp._handler_lock:
             if self._handler not in self.pppp.xzyh_handlers:
@@ -602,7 +613,7 @@ class VideoQueue(Service):
                 self.idle(0.5)
                 return
 
-            self.api_id = id(pppp._api)
+            self.api_id = self._pppp_api_token(pppp)
             with pppp._handler_lock:
                 if self._handler not in pppp.xzyh_handlers:
                     pppp.xzyh_handlers.append(self._handler)
@@ -629,7 +640,7 @@ class VideoQueue(Service):
         if getattr(pppp, "_api", None) is None:
             raise ServiceRestartSignal("PPPP lost during video session", delay=0)
 
-        if id(pppp._api) != self.api_id:
+        if self._pppp_api_token(pppp) != self.api_id:
             raise ServiceRestartSignal("New pppp connection detected, restarting video feed", delay=0)
 
         if self.handlers or self.timelapse_enabled:
@@ -713,7 +724,7 @@ class VideoQueue(Service):
             if self._recycle_pppp_on_restart:
                 log.info("%s: releasing PPPP so it can be recycled for video recovery", self.name)
                 self._awaiting_pppp_recycle = True
-            app.svc.put(self._pppp_service_name())
+            app.svc.put(self._pppp_service_name(), self.pppp)
             self._pppp_ref_held = False
             self.pppp = None
         elif self.pppp and self._pppp_ref_held:
@@ -791,9 +802,12 @@ class VideoQueue(Service):
 
     def set_timelapse_enabled(self, enabled):
         enabled = bool(enabled)
-        was_enabled = bool(getattr(self, "timelapse_enabled", False))
-        self.timelapse_enabled = enabled
-        self._sync_persistent_state()
+        with self._lock:
+            was_enabled = bool(getattr(self, "timelapse_enabled", False))
+            self.timelapse_enabled = enabled
+            self._sync_persistent_state()
+            still_requested = self._video_requested()
+            pending_disable = self._pending_disable
 
         if enabled:
             if self.state == RunState.Stopped:
@@ -802,9 +816,9 @@ class VideoQueue(Service):
                 self.start()
             return True
 
-        if self._video_requested():
+        if still_requested:
             return True
-        if not was_enabled and not self._pending_disable:
+        if not was_enabled and not pending_disable:
             return True
         return self._stop_if_unrequested()
 

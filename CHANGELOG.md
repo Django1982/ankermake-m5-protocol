@@ -67,6 +67,47 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.12.0] - 2026-12-04
+
+Most fixes in this release come from the [doublegate fork](https://github.com/doublegate/ankermake-m5-protocol) (#129) by @doublegate, cherry-picked with their regression tests. Thanks!
+
+### Data loss and memory
+ - History and filament databases were deleted on any `DatabaseError`, including transient ones such as "database is locked". Only real corruption now moves a file aside, and it is quarantined instead of deleted
+ - Slicer uploads used memory and time growing quadratically with file size (a 50 MiB upload peaked at ~7.4x its size in RAM); uploads are now streamed and chunked linearly (~1x)
+
+### Stability
+ - No timelapse joins or ffmpeg assembly under the MQTT service state lock
+ - A failed Home Assistant or timelapse initialisation is treated as absent instead of raising on every message
+ - PPPP: the service always signals "stopped" and releases its socket on every exit path; sockets and `--pppp-dump` files of failed connects are closed
+ - Home Assistant: no lock held during teardown, non-blocking connect; a reconnect of an already stopped client stays down; one camera registration at a time across reconnects, and `stop()` no longer leaves a registered camera behind
+ - Service manager: no lost start/stop requests and no stale-reference releases
+ - MQTT: broker disconnects are detected (no 90 s blindness or 100 Hz spin), payload parsing is guarded, and callers get a clean "not connected" error during reconnects
+ - PPPP `CyclicU16` compares modulo 2^16 and channel state is locked
+ - Video: thread-safe flag setters, PPPP connection tracking and upload notifications
+ - WebSocket streams end when the client disconnects quietly; new "connecting" PPPP state
+ - Monotonic clocks for intervals and deadlines (an NTP step on an RTC-less Pi could stall or skip them); timestamps are offset-aware and DST-safe
+ - Region probe has a connect timeout; malformed cloud replies raise a clean API error
+
+### Configuration
+ - An empty or malformed numeric environment variable (`TIMELAPSE_INTERVAL_SEC=`, `HA_MQTT_PORT=abc`) no longer crashes startup; the default is used with a warning
+ - A warning names environment variables that are shadowed by a value in the config file; new opt-in `ANKERCTL_ENV_OVERRIDES_CONFIG=1` lets the environment win
+ - Reloading after adding or removing a printer now registers its services (previously only after a restart)
+ - New optional `PPPP_LOCAL_PORT_RANGE` (e.g. `32109-32140`) so a firewall can allow a fixed UDP port range for LAN sessions
+
+### Printer safety and resources
+ - Filament swap: the nozzle heater is switched off on every failure exit, and two concurrent confirms can no longer start two loaders
+ - Camera: bounded MJPEG buffer, ffmpeg processes reaped, no leftover temp files
+ - **Changed:** `GET /api/snapshot` is read-only unless called with `?save=1` (the UI button does). Home Assistant polling it as a camera no longer evicts archived timelapse frames
+ - M5C: 300 °C nozzle limit and model name in Home Assistant
+
+### Smaller fixes
+ - CLI: no `UnboundLocalError` on login failure; exit status 1 without a login file
+ - `make_mqtt_pkt()` passes `packet_type` and `packet_num` through
+ - IPv6 literal hosts in `app_root()` (`[::1]:4470` was split wrongly)
+ - M73 remaining-time fallback and `;LAYER_COUNT:` injection for uploaded G-code
+ - The UI shows the server's error message instead of the empty HTTP/2 `statusText` ("HTTP Error 401: " with nothing after it behind HTTP/2 proxies)
+ - Auto-leveling progress label was German ("Punkt")
+
 ## [1.11.2] - 2026-12-04
 
 ### Fixed

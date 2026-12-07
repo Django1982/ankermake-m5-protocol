@@ -280,6 +280,7 @@ from cli.model import (
     default_notifications_config,
     merge_dict_defaults,
 )
+from cli.env import env_float, env_int
 
 
 app = Flask(__name__, root_path=ROOT_DIR, static_folder="static", template_folder="static")
@@ -300,7 +301,7 @@ app.printer_switch_lock = threading.Lock()
 def _default_pppp_probe_state():
     return {
         "result": None,          # None=never probed, True=reachable, False=unreachable
-        "last_time": 0.0,        # time.time() of last completed probe
+        "last_time": 0.0,        # time.monotonic() of last completed probe
         "fail_count": 0,         # consecutive failures since last success
         "thread": None,          # current probe Thread or None
         "client_count": 0,       # active WS clients watching pppp-state
@@ -313,22 +314,7 @@ app.pppp_probe = {
 
 
 def _env_int(name, default, min_value=1, env=None):
-    env = os.environ if env is None else env
-    raw = env.get(name)
-    if raw in (None, ""):
-        return default
-
-    try:
-        value = int(raw)
-    except (TypeError, ValueError):
-        log.warning("Ignoring invalid integer value for %s: %r", name, raw)
-        return default
-
-    if value < min_value:
-        log.warning("Ignoring %s=%r because it is smaller than %d", name, raw, min_value)
-        return default
-
-    return value
+    return env_int(name, default, min_value=min_value, env=env)
 
 
 def _ffmpeg_path():
@@ -355,6 +341,24 @@ def _ffmpeg_path():
 
 def _ffmpeg_available():
     return _ffmpeg_path() is not None
+
+
+def _split_request_host(host):
+    """Split a Host header value into (host, port) for display.
+
+    An IPv6 literal keeps its brackets ("[::1]:4470" -> ("[::1]", "4470")),
+    so "host:port" rebuilt from the parts stays valid. The port defaults to
+    "80" when absent.
+    """
+    if host.startswith("["):
+        end = host.find("]")
+        if end != -1:
+            port = host[end + 1:]
+            return host[:end + 1], (port[1:] if port.startswith(":") and port[1:] else "80")
+    if ":" in host:
+        name, port = host.split(":", 1)
+        return name, port or "80"
+    return host, "80"
 
 
 SNAPSHOT_FRAME_WAIT_SEC = 3.0
@@ -765,7 +769,7 @@ def borrow_pppp(printer_index=None, ready=True):
             try:
                 yield pppp
             finally:
-                app.svc.put(name)
+                app.svc.put(name, pppp)
             return
         except (AssertionError, KeyError, AttributeError) as err:
             last_error = err
@@ -775,10 +779,17 @@ def borrow_pppp(printer_index=None, ready=True):
     raise RuntimeError("No pppp service candidates available")
 
 
-def stream_mqtt(printer_index=None, maxsize=0):
+def _ws_connected(sock):
+    """keep_streaming callback for app.svc.stream(): False once the client left."""
+    return lambda: bool(getattr(sock, "connected", True))
+
+
+def stream_mqtt(printer_index=None, maxsize=0, keep_streaming=None):
     last_error = None
     for name in _mqtt_service_candidates(printer_index):
         try:
+            if keep_streaming is not None:
+                return app.svc.stream(name, maxsize=maxsize, keep_streaming=keep_streaming)
             return app.svc.stream(name, maxsize=maxsize)
         except (AssertionError, KeyError, AttributeError) as err:
             last_error = err
@@ -816,7 +827,7 @@ def borrow_videoqueue(printer_index=None):
     raise RuntimeError("No videoqueue service candidates available")
 
 
-def stream_videoqueue(printer_index=None, maxsize=0):
+def stream_videoqueue(printer_index=None, maxsize=0, keep_streaming=None):
     ordered_names = [resolve_video_service_name(printer_index)]
     ordered_names.extend(
         name for name in _video_service_candidates(printer_index)
@@ -825,6 +836,8 @@ def stream_videoqueue(printer_index=None, maxsize=0):
     last_error = None
     for name in ordered_names:
         try:
+            if keep_streaming is not None:
+                return app.svc.stream(name, maxsize=maxsize, keep_streaming=keep_streaming)
             return app.svc.stream(name, maxsize=maxsize)
         except (AssertionError, KeyError, AttributeError) as err:
             last_error = err
@@ -1087,20 +1100,20 @@ FILAMENT_SERVICE_SWAP_PARK_Y_MM = 230.0
 FILAMENT_SERVICE_SWAP_Z_LIFT_MM = 50.0
 FILAMENT_SERVICE_SWAP_PARK_FEEDRATE_MM_MIN = 3000
 FILAMENT_SERVICE_SWAP_Z_FEEDRATE_MM_MIN = 600
-FILAMENT_SERVICE_SWAP_HOME_READY_TEMP_C = int(os.getenv("FILAMENT_SWAP_HOME_READY_TEMP_C", 180))
-FILAMENT_SERVICE_SWAP_HOME_SETTLE_S = float(os.getenv(
+FILAMENT_SERVICE_SWAP_HOME_READY_TEMP_C = env_int("FILAMENT_SWAP_HOME_READY_TEMP_C", 180)
+FILAMENT_SERVICE_SWAP_HOME_SETTLE_S = env_float(
     "FILAMENT_SWAP_HOME_PAUSE_S",
-    os.getenv("FILAMENT_SWAP_HOME_SETTLE_S", 70.0),
-))
-FILAMENT_SERVICE_SWAP_COOLDOWN_DELAY_S = float(os.getenv("FILAMENT_SWAP_COOLDOWN_DELAY_S", 0.75))
-FILAMENT_SERVICE_SWAP_MOTION_SETTLE_S = float(os.getenv("FILAMENT_SWAP_MOTION_SETTLE_S", 1.0))
-FILAMENT_SERVICE_SWAP_PARK_MIN_TRAVEL_MM = float(os.getenv("FILAMENT_SWAP_PARK_MIN_TRAVEL_MM", 250.0))
+    env_float("FILAMENT_SWAP_HOME_SETTLE_S", 70.0),
+)
+FILAMENT_SERVICE_SWAP_COOLDOWN_DELAY_S = env_float("FILAMENT_SWAP_COOLDOWN_DELAY_S", 0.75)
+FILAMENT_SERVICE_SWAP_MOTION_SETTLE_S = env_float("FILAMENT_SWAP_MOTION_SETTLE_S", 1.0)
+FILAMENT_SERVICE_SWAP_PARK_MIN_TRAVEL_MM = env_float("FILAMENT_SWAP_PARK_MIN_TRAVEL_MM", 250.0)
 FILAMENT_SERVICE_SWAP_MAX_WAIT_S = 180.0
-FILAMENT_SERVICE_TARGET_ACK_TIMEOUT_S = float(os.getenv("FILAMENT_SERVICE_TARGET_ACK_TIMEOUT_S", 3.0))
+FILAMENT_SERVICE_TARGET_ACK_TIMEOUT_S = env_float("FILAMENT_SERVICE_TARGET_ACK_TIMEOUT_S", 3.0)
 FILAMENT_SERVICE_HEAT_TIMEOUT_S = 240.0
 FILAMENT_SERVICE_HEAT_POLL_S = 0.5
 FILAMENT_SERVICE_HEAT_TOLERANCE_C = 5
-FILAMENT_SERVICE_TEMP_MAX_AGE_S = float(os.getenv("FILAMENT_SERVICE_TEMP_MAX_AGE_S", 15.0))
+FILAMENT_SERVICE_TEMP_MAX_AGE_S = env_float("FILAMENT_SERVICE_TEMP_MAX_AGE_S", 15.0)
 FILAMENT_SERVICE_MANUAL_SWAP_DEFAULT_TEMP_C = 180
 FILAMENT_SERVICE_MANUAL_SWAP_MIN_TEMP_C = 130
 FILAMENT_SWAP_CANCEL_JOIN_TIMEOUT_S = 2.0
@@ -1191,8 +1204,9 @@ def _hotend_nozzle_max_c(cfg=None, printer_index=None):
     """Return the nozzle temperature ceiling for the given printer's hotend.
 
     260C for the stock hotend, 300C if the printer's all_metal_hotend
-    per-printer setting is enabled. Falls back to the standard (lower,
-    safer) ceiling if the printer/config can't be resolved.
+    per-printer setting is enabled or the model ships with an all-metal
+    hotend (M5C). Falls back to the standard (lower, safer) ceiling if the
+    printer/config can't be resolved.
     """
     printer_index = _service_printer_index(printer_index)
 
@@ -1200,6 +1214,11 @@ def _hotend_nozzle_max_c(cfg=None, printer_index=None):
         if not cfg:
             return cli.model.HOTEND_STANDARD_NOZZLE_MAX_C
         if _hotend_all_metal_enabled(cfg, printer_index):
+            return cli.model.HOTEND_ALL_METAL_NOZZLE_MAX_C
+        printers = getattr(cfg, "printers", None) or []
+        if 0 <= printer_index < len(printers) and getattr(
+            printers[printer_index], "model", None
+        ) in cli.model.ALL_METAL_HOTEND_MODELS:
             return cli.model.HOTEND_ALL_METAL_NOZZLE_MAX_C
         return cli.model.HOTEND_STANDARD_NOZZLE_MAX_C
 
@@ -1673,11 +1692,49 @@ def _filament_swap_state_clear(token=None, printer_index=None):
         return dict(state)
 
 
+def _filament_swap_claim_stage(token, printer_index=None, **updates):
+    """Atomically move a swap out of a waiting phase into a running one.
+
+    Returns the updated state, or None when the swap is gone, a stage is
+    already running, or a previous worker thread is still alive. Doing the
+    check and the update under one lock keeps two concurrent confirms from
+    both starting a load worker.
+    """
+    with app.filament_swap_lock:
+        states = _filament_swap_states_locked()
+        resolved_index, state = _filament_swap_state_by_token_locked(
+            states,
+            token,
+            printer_index=printer_index,
+        )
+        if state is None or state.get("phase") in _FILAMENT_SWAP_RUNNING_PHASES:
+            return None
+        thread = app.filament_swap_threads.get(resolved_index)
+        if thread is not None and thread.is_alive():
+            return None
+        if updates.get("phase") != "homing":
+            updates.setdefault("home_pause_started_at", None)
+            updates.setdefault("home_pause_until", None)
+        state.update(updates)
+        return dict(state)
+
+
+def _filament_swap_cooldown(printer_index):
+    """Best-effort nozzle heater off; used on every non-success worker exit."""
+    try:
+        with borrow_mqtt(printer_index) as mqtt:
+            if mqtt:
+                mqtt.send_gcode(_format_filament_swap_command("cooldown_nozzle", required=True))
+    except Exception as exc:
+        log.warning("Filament swap: could not send nozzle cooldown: %s", exc)
+
+
 def _filament_swap_start_background(target, token, printer_index):
     thread = threading.Thread(target=target, args=(token,), daemon=True)
-    thread.start()
+    # Register before start so a cancel or a new start never misses a live worker.
     with app.filament_swap_lock:
         app.filament_swap_threads[_service_printer_index(printer_index)] = thread
+    thread.start()
     return thread
 
 
@@ -2088,6 +2145,9 @@ def _run_legacy_swap_unload(token):
         )
     except _FilamentSwapCancelled:
         _filament_swap_state_clear(token, printer_index=printer_index)
+        # The cancel route also cools down, but only after a bounded join; the
+        # worker's own last command must never leave the heater on.
+        _filament_swap_cooldown(printer_index)
     except (RuntimeError, TimeoutError, ConnectionError) as exc:
         _filament_swap_state_update(
             token,
@@ -2096,6 +2156,7 @@ def _run_legacy_swap_unload(token):
             message=f"Automatic unload failed: {exc}",
             error=str(exc),
         )
+        _filament_swap_cooldown(printer_index)
     except Exception as exc:
         log.exception("Filament swap unload worker crashed unexpectedly")
         _filament_swap_state_update(
@@ -2105,12 +2166,7 @@ def _run_legacy_swap_unload(token):
             message=f"Automatic unload failed: {exc}",
             error=str(exc),
         )
-        try:
-            with borrow_mqtt(printer_index) as mqtt:
-                if mqtt:
-                    mqtt.send_gcode(_format_filament_swap_command("cooldown_nozzle", required=True))
-        except Exception:
-            pass
+        _filament_swap_cooldown(printer_index)
 
 
 def _run_legacy_swap_load(token):
@@ -2194,6 +2250,9 @@ def _run_legacy_swap_load(token):
         _filament_swap_state_clear(token, printer_index=printer_index)
     except _FilamentSwapCancelled:
         _filament_swap_state_clear(token, printer_index=printer_index)
+        # The cancel route also cools down, but only after a bounded join; the
+        # worker's own last command must never leave the heater on.
+        _filament_swap_cooldown(printer_index)
     except (RuntimeError, TimeoutError, ConnectionError) as exc:
         _filament_swap_state_update(
             token,
@@ -2202,6 +2261,7 @@ def _run_legacy_swap_load(token):
             message=f"Automatic load / purge failed: {exc}",
             error=str(exc),
         )
+        _filament_swap_cooldown(printer_index)
     except Exception as exc:
         log.exception("Filament swap load worker crashed unexpectedly")
         _filament_swap_state_update(
@@ -2211,12 +2271,7 @@ def _run_legacy_swap_load(token):
             message=f"Automatic load / purge failed: {exc}",
             error=str(exc),
         )
-        try:
-            with borrow_mqtt(printer_index) as mqtt:
-                if mqtt:
-                    mqtt.send_gcode(_format_filament_swap_command("cooldown_nozzle", required=True))
-        except Exception:
-            pass
+        _filament_swap_cooldown(printer_index)
 
 
 def _z_offset_steps_to_mm(steps):
@@ -2379,7 +2434,9 @@ def mqtt(sock):
             log.info("/ws/mqtt: new client connected, cancelling MQTT reconnect back-off")
             _mqtt_svc_ref.reset_reconnect_backoff()
     try:
-        for data in stream_mqtt(printer_index, maxsize=MQTT_STREAM_QUEUE_MAX):
+        for data in stream_mqtt(
+            printer_index, maxsize=MQTT_STREAM_QUEUE_MAX, keep_streaming=_ws_connected(sock)
+        ):
             log.debug(f"MQTT message: {data}")
             sock.send(json.dumps(data))
     except ConnectionClosed:
@@ -2414,7 +2471,9 @@ def video(sock):
 
     vq.viewer_connected()
     try:
-        for msg in stream_videoqueue(printer_index, maxsize=VIDEO_STREAM_QUEUE_MAX):
+        for msg in stream_videoqueue(
+            printer_index, maxsize=VIDEO_STREAM_QUEUE_MAX, keep_streaming=_ws_connected(sock)
+        ):
             payload = getattr(msg, "data", None)
             if not payload:
                 continue
@@ -2482,7 +2541,7 @@ def _maybe_start_pppp_probe(reason="scheduled", printer_index=None):
             result = pppp_svc.probe_pppp(config, idx)
             with app.pppp_probe_lock:
                 probe["result"] = result
-                probe["last_time"] = time.time()
+                probe["last_time"] = time.monotonic()
                 if result:
                     probe["fail_count"] = 0
                 else:
@@ -2535,6 +2594,7 @@ def pppp_state(sock):
     States emitted:
       "dormant"      — service not running (video/timelapse not active)
       "connected"    — service running and PPPP handshake complete, or probe succeeded
+      "connecting"   — service wanted and attempting its first handshake
       "disconnected" — service was connected but the connection was lost, or probe failed
     """
     if not app.config["login"]:
@@ -2569,8 +2629,11 @@ def pppp_state(sock):
         _maybe_start_pppp_probe("first client", printer_index=printer_index)
 
     try:
-        while True:
+        # State only changes are sent, so a client that left during a steady
+        # state would otherwise keep this loop (and its probes) running.
+        while getattr(sock, "connected", True):
             now = time.time()
+            mono_now = time.monotonic()  # probe intervals survive NTP steps
 
             # Passive read — no ref-count increment, never starts the service.
             probe = _get_pppp_probe_state(printer_index)
@@ -2613,7 +2676,7 @@ def pppp_state(sock):
                 probe_success_fresh = (
                     probe_result is True
                     and last_probe_time > 0
-                    and (now - last_probe_time) <= PROBE_SUCCESS_FRESH_SEC
+                    and (mono_now - last_probe_time) <= PROBE_SUCCESS_FRESH_SEC
                 )
                 stale_probe_success = probe_result is True and not probe_success_fresh
 
@@ -2626,7 +2689,7 @@ def pppp_state(sock):
                         or probe_result is False
                         or pppp_went_dormant
                     )
-                    and (now - last_probe_time) > next_interval
+                    and (mono_now - last_probe_time) > next_interval
                 )
                 if should_probe:
                     reason = ("PPPP service stopped" if pppp_went_dormant
@@ -2644,6 +2707,10 @@ def pppp_state(sock):
                 elif pppp is not None and getattr(pppp, "wanted", False) and pppp_was_connected:
                     # Service is still wanted but lost its PPPP connection.
                     current_status = "disconnected"
+                    current_source = "service"
+                elif pppp is not None and getattr(pppp, "wanted", False):
+                    # Wanted but not connected yet: first handshake in progress.
+                    current_status = "connecting"
                     current_source = "service"
                 else:
                     # Service not running or connecting for the first time → dormant.
@@ -2863,16 +2930,18 @@ def app_root():
             or (active_camera.get("external") or {}).get("configured")
         )
 
-        if ":" in request.host:
-            request_host, request_port = request.host.split(":", 1)
-        else:
-            request_host = request.host
-            request_port = "80"
+        request_host, request_port = _split_request_host(request.host)
+        nozzle_max_temp = (
+            _hotend_nozzle_max_c(cfg, printer_index=active_printer_index)
+            if cfg
+            else cli.model.HOTEND_STANDARD_NOZZLE_MAX_C
+        )
 
         return render_template(
             "index.html",
             request_host=request_host,
             request_port=request_port,
+            nozzle_max_temp=nozzle_max_temp,
             configure=bool(app.config["login"] and printer is not None),
             login_file_path=web.platform.login_path(web.platform.current_platform()),
             anker_config=anker_config,
@@ -3184,6 +3253,14 @@ def app_api_ankerctl_server_reload():
             session["_flashes"].clear()
 
         printer_index = app.config.get("printer_index", 0)
+        if not 0 <= printer_index < len(cfg.printers):
+            # The reloaded config has fewer printers than before; fall back to the first.
+            log.warning(
+                f"Active printer index {printer_index} is out of range for "
+                f"{len(cfg.printers)} configured printer(s); using printer 0"
+            )
+            printer_index = 0
+            app.config["printer_index"] = printer_index
         active_model = cfg.printers[printer_index].model if printer_index < len(cfg.printers) else None
         app.config["video_supported"] = bool(active_model and active_model not in PRINTERS_WITHOUT_CAMERA)
         unsupported = active_model in UNSUPPORTED_PRINTERS
@@ -3194,8 +3271,9 @@ def app_api_ankerctl_server_reload():
                 "only supported printers will get background MQTT observers."
             )
 
-        if not app.svc.svcs:
-            register_services(app)
+        # Always reconcile: register_services() is idempotent, adds services for newly
+        # added printers and stops those of printers no longer in the config.
+        register_services(app)
 
         try:
             app.svc.restart_all(await_ready=False)
@@ -3449,11 +3527,12 @@ def app_api_notifications_test():
     notifier = AppriseNotifier(config, settings=apprise_config)
     attachments, cleanup = notifier.build_attachments()
 
-    client = AppriseClient(apprise_config)
-    # Manually send via _post to bypass event checks for testing
-    ok, message = client._post("Ankerctl Test", "Test notification sent from ankerctl settings page.", attachments=attachments)
-
-    notifier.cleanup_attachments(cleanup)
+    try:
+        client = AppriseClient(apprise_config)
+        # Manually send via _post to bypass event checks for testing
+        ok, message = client._post("Ankerctl Test", "Test notification sent from ankerctl settings page.", attachments=attachments)
+    finally:
+        notifier.cleanup_attachments(cleanup)
     if ok:
         return {"status": "ok", "message": message}
     return {"error": message}, 400
@@ -3645,6 +3724,7 @@ def app_api_settings_filament_service():
             _resolve_filament_service_settings(cfg), printer_index=printer_index, cfg=cfg
         )
         filament_config["all_metal_hotend"] = _hotend_all_metal_enabled(cfg, printer_index)
+        filament_config["nozzle_max_temp"] = _hotend_nozzle_max_c(cfg, printer_index=printer_index)
     return {"filament_service": filament_config}
 
 
@@ -3706,9 +3786,11 @@ def app_api_settings_filament_service_update():
         new_config = _normalize_filament_service_settings(new_config, printer_index=printer_index, cfg=cfg)
         cfg.filament_service = new_config
         response_all_metal = _hotend_all_metal_enabled(cfg, printer_index)
+        response_nozzle_max = _hotend_nozzle_max_c(cfg, printer_index=printer_index)
 
     result = dict(new_config)
     result["all_metal_hotend"] = response_all_metal
+    result["nozzle_max_temp"] = response_nozzle_max
     return {"status": "ok", "filament_service": result}
 
 
@@ -3976,6 +4058,8 @@ def _read_bed_leveling_grid(printer_index=None):
     except Exception as exc:
         log.warning(f"bed-leveling: gcode dump failed: {exc}")
         return None, ({"error": f"GCode dump failed: {exc}"}, 503)
+    finally:
+        _disconnect_mqtt_client(client)
 
     # Combine all resData fields into one text block for parsing
     combined = "\n".join(
@@ -4662,6 +4746,15 @@ def app_api_camera_stream():
         except web.camera.CameraCaptureError as exc:
             return {"error": str(exc)}, 502
 
+        stop_once = threading.Lock()
+
+        def stop_stream():
+            # ffmpeg is already running here. If the body is never iterated
+            # (HEAD, early disconnect) generate()'s finally never runs, so the
+            # response's close hook reaps it too; whichever runs first wins.
+            if stop_once.acquire(blocking=False):
+                web.camera.stop_external_mjpeg_stream(proc)
+
         def generate():
             try:
                 for frame in web.camera.iter_mjpeg_frames(proc):
@@ -4673,19 +4766,28 @@ def app_api_camera_stream():
                         + frame + b"\r\n"
                     )
             finally:
-                web.camera.stop_external_mjpeg_stream(proc)
+                stop_stream()
 
     else:
         return {"error": "No camera source is currently active."}, 400
 
     response = Response(generate(), mimetype="multipart/x-mixed-replace; boundary=frame")
     response.headers["Cache-Control"] = "no-store"
+    if effective_source == web.camera.CAMERA_SOURCE_EXTERNAL:
+        response.call_on_close(stop_stream)
     return response
+
+
+def _truthy_query_flag(value):
+    return str(value or "").strip().lower() in ("1", "true", "yes", "on")
 
 
 @app.get("/api/snapshot")
 def app_api_snapshot():
-    """Capture a JPEG snapshot from the camera and return it as a file download."""
+    """Capture a JPEG snapshot from the camera and return it.
+
+    With ``?save=1`` the snapshot is also archived into the Snapshots gallery.
+    """
     import subprocess
     from datetime import datetime
     from flask import after_this_request, send_file
@@ -4718,7 +4820,22 @@ def app_api_snapshot():
         if prewarm_vq is not None:
             prewarm_vq.viewer_disconnected()
 
-    taken_at = datetime.now()
+    # Register the temp-file cleanup before anything else can fail.
+    @after_this_request
+    def _cleanup(response):
+        try:
+            os.remove(temp_path)
+        except OSError:
+            pass
+        return response
+
+    # Archiving into the Snapshots gallery is opt-in (?save=1, the UI button).
+    # Home Assistant polls this URL as a camera still image; a plain GET must
+    # not write to disk or count against snapshot retention.
+    if not _truthy_query_flag(request.args.get("save")):
+        return send_file(temp_path, mimetype="image/jpeg", as_attachment=False)
+
+    taken_at = datetime.now().astimezone()
     with borrow_mqtt(printer_index) as mqtt:
         timelapse = getattr(mqtt, "timelapse", None) if mqtt else None
         if timelapse:
@@ -4730,14 +4847,6 @@ def app_api_snapshot():
                 )
             except OSError as err:
                 log.warning(f"Manual snapshot archive save failed: {err}")
-
-    @after_this_request
-    def _cleanup(response):
-        try:
-            os.remove(temp_path)
-        except OSError:
-            pass
-        return response
 
     return send_file(temp_path, mimetype="image/jpeg", as_attachment=False)
 
@@ -5322,7 +5431,7 @@ def app_api_filament_service_swap_confirm():
             "swap": None,
         }
 
-    _filament_swap_state_update(
+    claimed = _filament_swap_claim_stage(
         swap_state["token"],
         printer_index=printer_index,
         phase="heating_load",
@@ -5332,6 +5441,8 @@ def app_api_filament_service_swap_confirm():
         ),
         error=None,
     )
+    if claimed is None:
+        return {"error": "Swap stage is still running; wait for it to finish first"}, 409
     try:
         with borrow_mqtt(printer_index) as mqtt:
             _assert_filament_service_ready(mqtt)
@@ -5415,7 +5526,7 @@ def app_api_timelapses():
     """List available timelapse videos."""
     printer_index = _requested_printer_index()
     with borrow_mqtt(printer_index) as mqtt:
-        if not mqtt:
+        if not mqtt or not mqtt.timelapse:
             return {"error": "Service unavailable"}, 503
         videos = mqtt.timelapse.list_videos()
         enabled = mqtt.timelapse.enabled
@@ -5427,7 +5538,7 @@ def app_api_timelapse_snapshots():
     """List available timelapse snapshot collections and frames."""
     printer_index = _requested_printer_index()
     with borrow_mqtt(printer_index) as mqtt:
-        if not mqtt:
+        if not mqtt or not mqtt.timelapse:
             return {"error": "Service unavailable"}, 503
         collections = mqtt.timelapse.list_snapshots()
         enabled = mqtt.timelapse.enabled
@@ -5509,7 +5620,7 @@ def app_api_timelapse_download(filename):
         return jsonify({"error": "invalid filename"}), 400
     printer_index = _requested_printer_index()
     with borrow_mqtt(printer_index) as mqtt:
-        if not mqtt:
+        if not mqtt or not mqtt.timelapse:
             return {"error": "Service unavailable"}, 503
         path = mqtt.timelapse.get_video_path(filename)
         captures_dir = os.path.realpath(mqtt.timelapse._captures_dir)
@@ -5527,7 +5638,7 @@ def app_api_timelapse_delete(filename):
         return jsonify({"error": "invalid filename"}), 400
     printer_index = _requested_printer_index()
     with borrow_mqtt(printer_index) as mqtt:
-        if not mqtt:
+        if not mqtt or not mqtt.timelapse:
             return {"error": "Service unavailable"}, 503
         captures_dir = os.path.realpath(mqtt.timelapse._captures_dir)
         path = mqtt.timelapse.get_video_path(filename)
@@ -5552,7 +5663,7 @@ def app_api_timelapse_snapshot_download(collection_id, filename):
 
     printer_index = _requested_printer_index()
     with borrow_mqtt(printer_index) as mqtt:
-        if not mqtt:
+        if not mqtt or not mqtt.timelapse:
             return {"error": "Service unavailable"}, 503
         path = mqtt.timelapse.get_snapshot_path(collection_id, filename)
         captures_dir = os.path.realpath(mqtt.timelapse._captures_dir)
@@ -5579,7 +5690,7 @@ def app_api_timelapse_snapshot_collection_delete(collection_id):
 
     printer_index = _requested_printer_index()
     with borrow_mqtt(printer_index) as mqtt:
-        if not mqtt:
+        if not mqtt or not mqtt.timelapse:
             return {"error": "Service unavailable"}, 503
         try:
             deleted = mqtt.timelapse.delete_snapshot_collection(collection_id)
@@ -5602,7 +5713,7 @@ def app_api_timelapse_snapshot_delete(collection_id, filename):
 
     printer_index = _requested_printer_index()
     with borrow_mqtt(printer_index) as mqtt:
-        if not mqtt:
+        if not mqtt or not mqtt.timelapse:
             return {"error": "Service unavailable"}, 503
         try:
             deleted = mqtt.timelapse.delete_snapshot(collection_id, filename)

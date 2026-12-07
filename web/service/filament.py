@@ -8,6 +8,7 @@ import threading
 import logging
 
 from cli.model import HOTEND_ALL_METAL_NOZZLE_MAX_C, HOTEND_BED_MAX_C
+from web.lib.sqlite_recovery import is_corruption, quarantine_database
 
 log = logging.getLogger(__name__)
 
@@ -316,16 +317,23 @@ class FilamentStore:
 
     @contextlib.contextmanager
     def _connect(self):
-        """Yield the persistent connection; auto-commits on clean exit, rolls back on exception."""
-        conn = self._conn
-        if conn is None:
-            raise RuntimeError("Filament store: database connection is closed")
-        try:
-            yield conn
-            conn.commit()
-        except BaseException:
-            conn.rollback()
-            raise
+        """Yield the persistent connection; auto-commits on clean exit, rolls back on exception.
+
+        Holds ``self._lock`` for the whole transaction: the connection is shared across threads
+        (``check_same_thread=False``), so two threads inside one implicit transaction corrupt
+        it.  Same fix as ``PrintHistory._connect()``; it is an RLock, so callers that already
+        hold it are unaffected.
+        """
+        with self._lock:
+            conn = self._conn
+            if conn is None:
+                raise RuntimeError("Filament store: database connection is closed")
+            try:
+                yield conn
+                conn.commit()
+            except BaseException:
+                conn.rollback()
+                raise
 
     def close(self):
         """Close the persistent connection. Call from worker_stop / teardown."""
@@ -338,25 +346,21 @@ class FilamentStore:
                 self._conn = None
 
     def _recreate_db_after_corruption(self, exc):
+        """Replace the database only for genuine corruption, keeping the old files.
+
+        Transient errors (locked, read-only, disk full, I/O) are re-raised untouched: the data
+        on disk is intact, and deleting it is the one unrecoverable response.
+        """
         db_path = os.fspath(self.db_path)
-        if db_path == ":memory:":
+        if db_path == ":memory:" or not is_corruption(exc):
             raise exc
-        log.warning("Filament store: database corruption detected at %s: %s. Recreating database.", db_path, exc)
-        try:
-            if self._conn is not None:
-                try:
-                    self._conn.close()
-                except Exception:
-                    pass
-                self._conn = None
-            os.unlink(db_path)
-        except FileNotFoundError:
-            pass
-        for suffix in ("-wal", "-shm"):
+        if self._conn is not None:
             try:
-                os.unlink(db_path + suffix)
-            except FileNotFoundError:
+                self._conn.close()
+            except Exception:
                 pass
+            self._conn = None
+        quarantine_database(db_path, "Filament store")
 
     def _init_db(self):
         with self._lock:

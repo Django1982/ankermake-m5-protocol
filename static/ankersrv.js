@@ -155,6 +155,14 @@ $(function () {
         return `${size.toFixed(precision)} ${units[unit]}`;
     }
 
+    // Message for a failed fetch(): the server's JSON `error` field, else the HTTP status
+    // code. Never the response's statusText: it is always empty over HTTP/2 (RFC 9113 has
+    // no reason phrase), which is how "HTTP Error 401: " ended up telling the user nothing.
+    function httpErrorMessage(resp, data) {
+        const error = data && typeof data === "object" ? data.error : null;
+        return error ? String(error) : `HTTP ${resp.status}`;
+    }
+
     function flash_message(message, category = "info", timeout = 7500, options = {}) {
         const messages = $("#messages");
         if (!messages.length) {
@@ -1667,7 +1675,7 @@ $(function () {
                     statusEl.innerHTML =
                         `<div class="alert alert-info py-1 small mb-0">` +
                         `<div class="d-flex justify-content-between mb-1">` +
-                        `<span>Auto-Leveling… Punkt ${escapeHtml(point)} / ${total}</span>` +
+                        `<span>Auto-Leveling… Point ${escapeHtml(point)} / ${total}</span>` +
                         `<span>${pct}%</span></div>` +
                         `<div class="progress" style="height:6px;">` +
                         `<div class="progress-bar progress-bar-striped progress-bar-animated" ` +
@@ -1963,6 +1971,9 @@ $(function () {
                     setConnectionBadge("#badge-ctrl", "warning");
                 }
             } else if (data.status === "disconnected") {
+                setConnectionBadge(this.badge, "warning");
+                setConnectionBadge("#badge-ctrl", "warning");
+            } else if (data.status === "connecting") {
                 setConnectionBadge(this.badge, "warning");
                 setConnectionBadge("#badge-ctrl", "warning");
             } else if (data.status === "dormant") {
@@ -2339,7 +2350,8 @@ $(function () {
                         $("#captchaRow").show();
                     }
                 } else {
-                    flash_message(`HTTP Error ${resp.status}: ${resp.statusText}`, "danger");
+                    const data = await resp.json().catch(() => ({}));
+                    flash_message(`Login failed: ${httpErrorMessage(resp, data)}`, "danger");
                 }
             } finally {
                 submitBtn.prop("disabled", false);
@@ -3119,7 +3131,7 @@ $(function () {
                 if (!resp.ok) {
                     statusEl.innerHTML =
                         `<div class="alert alert-danger py-2 small mb-0">` +
-                        `Printer error: ${escapeHtml(parsed.error || "Unknown error")}</div>`;
+                        `Printer error: ${escapeHtml(httpErrorMessage(resp, parsed))}</div>`;
                     return;
                 }
                 dataB = parsed;
@@ -3368,7 +3380,7 @@ $(function () {
         const btn = $(this);
         btn.prop("disabled", true);
         try {
-            const resp = await fetch(`/api/snapshot?printer_index=${encodeURIComponent(getActivePrinterIndex())}`);
+            const resp = await fetch(`/api/snapshot?printer_index=${encodeURIComponent(getActivePrinterIndex())}&save=1`);
             if (!resp.ok) {
                 const data = await resp.json().catch(() => ({}));
                 const msg = data.error || `HTTP ${resp.status}`;
@@ -3642,6 +3654,15 @@ $(function () {
         statusEl.className = `text-${kind} small mt-2`;
     }
 
+    // Keep the Home tab's nozzle input limit in step with the server's ceiling for the
+    // active printer (M5C or All-Metal Hotend: 300 C, otherwise 260 C).
+    function applyNozzleMaxTemp(filamentService) {
+        const max = parseInt((filamentService || {}).nozzle_max_temp, 10);
+        if (max > 0) {
+            $("#set-nozzle-temp").attr("max", max);
+        }
+    }
+
     async function loadHotendSettings() {
         const checkboxEl = document.getElementById("printer-all-metal-hotend");
         if (!checkboxEl) {
@@ -3654,6 +3675,7 @@ $(function () {
                 throw new Error(data.error || `HTTP ${resp.status}`);
             }
             checkboxEl.checked = !!(data.filament_service || {}).all_metal_hotend;
+            applyNozzleMaxTemp(data.filament_service);
         } catch (err) {
             setHotendStatus(`Failed to load hotend setting: ${err.message || err}`, "danger");
         }
@@ -3678,6 +3700,7 @@ $(function () {
             if (checkboxEl) {
                 checkboxEl.checked = !!(data.filament_service || {}).all_metal_hotend;
             }
+            applyNozzleMaxTemp(data.filament_service);
             setHotendStatus("Hotend setting saved.", "success");
         } catch (err) {
             setHotendStatus(`Failed to save hotend setting: ${err.message || err}`, "danger");
@@ -5430,7 +5453,7 @@ $(function () {
                     loadTimelapseSettings(); // Reload to confirm
                 } else {
                     const data = await resp.json().catch(() => ({}));
-                    flash_message(`Failed to save: ${data.error || resp.statusText}`, "danger");
+                    flash_message(`Failed to save: ${httpErrorMessage(resp, data)}`, "danger");
                 }
             } catch (err) {
                 flash_message(`Error: ${err.message}`, "danger");
@@ -5506,7 +5529,7 @@ $(function () {
                     setTimeout(loadMqttSettings, 1000);
                 } else {
                     const data = await resp.json().catch(() => ({}));
-                    flash_message(`Failed to save: ${data.error || resp.statusText}`, "danger");
+                    flash_message(`Failed to save: ${httpErrorMessage(resp, data)}`, "danger");
                 }
             } catch (err) {
                 flash_message(`Error: ${err.message}`, "danger");
@@ -5585,7 +5608,8 @@ $(function () {
             try {
                 const resp = await fetch("/api/debug/state");
                 if (!resp.ok) {
-                    document.getElementById("dbg-state-tables").textContent = `Error: HTTP ${resp.status}`;
+                    const data = await resp.json().catch(() => ({}));
+                    document.getElementById("dbg-state-tables").textContent = `Error: ${httpErrorMessage(resp, data)}`;
                     return;
                 }
                 const data = await resp.json();
@@ -5808,8 +5832,9 @@ $(function () {
             try {
                 const resp = await fetch("/api/debug/services");
                 if (!resp.ok) {
+                    const data = await resp.json().catch(() => ({}));
                     $("#dbg-services-grid").html(
-                        `<div class="col-12 text-danger small">Error: HTTP ${resp.status}</div>`,
+                        `<div class="col-12 text-danger small">Error: ${escapeHtml(httpErrorMessage(resp, data))}</div>`,
                     );
                     return;
                 }
@@ -5913,7 +5938,7 @@ $(function () {
                     setTimeout(dbgRefreshServices, 3500);
                 } else {
                     const data = await resp.json().catch(() => ({}));
-                    flash_message(`Restart failed: ${data.error || resp.statusText}`, "danger");
+                    flash_message(`Restart failed: ${httpErrorMessage(resp, data)}`, "danger");
                 }
             } catch (err) {
                 flash_message(`Restart failed: ${err}`, "danger");
@@ -5952,7 +5977,7 @@ $(function () {
                             .addClass("text-bg-danger");
                     }
                 } else {
-                    resultDiv.html(`<span class="text-danger small">${escapeHtml(data.error || "Error")}</span>`);
+                    resultDiv.html(`<span class="text-danger small">${escapeHtml(httpErrorMessage(resp, data))}</span>`);
                 }
             } catch (err) {
                 resultDiv.html(`<span class="text-danger small">${escapeHtml(String(err))}</span>`);
@@ -6088,7 +6113,8 @@ $(function () {
                     _rawLogLines = data.content.split("\n");
                     dbgApplyLogFilters();
                 } else {
-                    dbgLogContent.textContent = `Error loading log: ${resp.status}`;
+                    const data = await resp.json().catch(() => ({}));
+                    dbgLogContent.textContent = `Error loading log: ${httpErrorMessage(resp, data)}`;
                 }
             } catch (err) {
                 dbgLogContent.textContent = `Error loading log: ${err}`;
@@ -7204,13 +7230,18 @@ $(function () {
                 body: JSON.stringify({ index: newIndex }),
             })
                 .then(function (resp) {
-                    return resp.json().then(function (data) {
-                        return { ok: resp.ok, data: data };
-                    });
+                    return resp
+                        .json()
+                        .catch(function () {
+                            return {};
+                        })
+                        .then(function (data) {
+                            return { ok: resp.ok, resp: resp, data: data };
+                        });
                 })
                 .then(function (r) {
                     if (!r.ok) {
-                        alert("Error: " + (r.data.error || "Failed to switch printer"));
+                        alert("Failed to switch printer: " + httpErrorMessage(r.resp, r.data));
                         return;
                     }
                     // Reload shortly so the UI reconnects to the selected printer.

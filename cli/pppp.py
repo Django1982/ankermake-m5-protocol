@@ -4,7 +4,6 @@ import time
 import uuid
 import logging as log
 
-from datetime import datetime, timedelta
 from tqdm import tqdm
 
 import cli.util
@@ -28,8 +27,22 @@ def _pppp_dumpfile(api, dumpfile):
         api.set_dumper(pktwr)
 
 
+def _release_lan_api(api):
+    """Close what a LAN attempt opened: its UDP socket and, with --pppp-dump, the dump file."""
+    try:
+        api.sock.close()
+    except OSError as exc:
+        log.debug(f"PPPP socket close failed: {exc}")
+    dumper = getattr(api, "dumper", None)
+    if dumper is not None:
+        try:
+            dumper.close()
+        except OSError as exc:
+            log.debug(f"PPPP dump file close failed: {exc}")
+
+
 def pppp_open(config, printer_index, timeout=None, dumpfile=None):
-    deadline = datetime.now() + timedelta(seconds=timeout) if timeout else None
+    deadline = time.monotonic() + timeout if timeout else None
 
     with config.open() as cfg:
         if printer_index < 0 or printer_index >= len(cfg.printers):
@@ -50,7 +63,12 @@ def pppp_open(config, printer_index, timeout=None, dumpfile=None):
             + (f" (attempt {attempt})" if attempt > 1 else "")
         )
 
-        api.connect_lan_search()
+        try:
+            api.connect_lan_search()
+        except BaseException:
+            # The thread is not running yet, so nothing else owns the socket or dump file.
+            _release_lan_api(api)
+            raise
         api.start()
 
         # Cap each attempt to a sub-window of the overall deadline. A silent
@@ -60,11 +78,11 @@ def pppp_open(config, printer_index, timeout=None, dumpfile=None):
         attempt_deadline = None
         if deadline:
             attempt_deadline = min(
-                deadline, datetime.now() + timedelta(seconds=_PPPP_OPEN_ATTEMPT_WINDOW)
+                deadline, time.monotonic() + _PPPP_OPEN_ATTEMPT_WINDOW
             )
 
         while api.state != PPPPState.Connected and not api.stopped.is_set():
-            if attempt_deadline and datetime.now() > attempt_deadline:
+            if attempt_deadline and time.monotonic() > attempt_deadline:
                 break
             time.sleep(0.1)
 
@@ -77,12 +95,9 @@ def pppp_open(config, printer_index, timeout=None, dumpfile=None):
         # slot after a previous connection closes, so retry within the
         # deadline instead of failing on the first rejection.
         api.stop()
-        try:
-            api.sock.close()
-        except OSError as exc:
-            log.debug(f"PPPP socket close failed: {exc}")
+        _release_lan_api(api)
 
-        if not deadline or datetime.now() >= deadline:
+        if not deadline or time.monotonic() >= deadline:
             raise ConnectionRefusedError("Connection rejected by device")
 
         time.sleep(_PPPP_OPEN_RETRY_GAP)
@@ -337,7 +352,7 @@ def pppp_send_file(api, fui, data, rate_limit_mbps=None, progress_cb=None, show_
 
     log.info("Sending file contents..")
     blocksize = 1024 * 32
-    chunks = cli.util.split_chunks(data, blocksize)
+    chunks = cli.util.iter_chunks(data, blocksize)  # lazy: one 32 KiB copy at a time
     pos = 0
     total = len(data)
 

@@ -57,7 +57,12 @@ def unwrap_api(func):
             raise APIError("scope undefined")
         data = func(self, *args, **kwargs)
         if data.ok:
-            jsn = data.json()
+            try:
+                jsn = data.json()
+            except ValueError as exc:
+                raise APIError(f"API returned a non-JSON response: {exc}") from exc
+            if not isinstance(jsn, dict) or "code" not in jsn:
+                raise APIError("API returned an unexpected response shape")
             if log.getLogger().isEnabledFor(log.DEBUG):
                 log.debug(f"JSON result: {json.dumps(_redact_sensitive(jsn), indent=4)}")
             if jsn["code"] == 0:
@@ -235,12 +240,18 @@ def _find_closest_host(hosts):
     return host_keys[position]
 
 
-def _measure_host_connect_time(host, port=443):
+# A host that silently drops SYNs would otherwise stall region detection for
+# the OS connect timeout (~127 s on Linux).
+_HOST_CONNECT_TIMEOUT_SEC = 5.0
+
+
+def _measure_host_connect_time(host, port=443, timeout=_HOST_CONNECT_TIMEOUT_SEC):
     s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     try:
-        time_before = time.time()
+        s.settimeout(timeout)
+        time_before = time.monotonic()
         s.connect((host, port))
-        result = time.time() - time_before
+        result = time.monotonic() - time_before
     except (OSError, TimeoutError):
         return float("inf")
     finally:

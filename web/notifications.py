@@ -349,13 +349,9 @@ class AppriseNotifier:
             light_changed = False
 
             try:
-                if use_light and original_light_state is not True:
-                    log.info("Apprise snapshot: Turning on light")
-                    vq.api_light_state(True)
-                    light_changed = True
-                    # Give it a moment to actually turn on and for the camera to adjust exposure
-                    time.sleep(1.5)
-
+                # Start video first: the light command needs a live PPPP
+                # session, otherwise it is only queued and the exposure wait
+                # below happens with the light still off.
                 if using_printer_camera:
                     was_enabled = vq.video_enabled
                     if not was_enabled:
@@ -366,6 +362,13 @@ class AppriseNotifier:
                     if vq.state != RunState.Running:
                         vq.await_ready()
                     self._await_video_frame(vq)
+
+                if use_light and original_light_state is not True:
+                    log.info("Apprise snapshot: Turning on light")
+                    vq.api_light_state(True)
+                    light_changed = True
+                    # Give it a moment to actually turn on and for the camera to adjust exposure
+                    time.sleep(1.5)
 
                 temp_file = tempfile.NamedTemporaryFile(delete=False, suffix=".jpg")
                 temp_path = temp_file.name
