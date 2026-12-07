@@ -353,6 +353,10 @@ ankerctl is configured through environment variables. For Docker deployments, co
 | `UPLOAD_RATE_MBPS` | `10` | Upload speed to printer in Mbit/s (choices: 5, 10, 25, 50, 100) |
 | **Security** | | |
 | `ANKERCTL_API_KEY` | *(unset)* | API key for write-operation authentication |
+| `ANKERCTL_TRUST_PROXY` | `false` | Trust one reverse-proxy hop (`X-Forwarded-For`, `-Proto`, `-Host`). Set it when a proxy such as Caddy or nginx is the only way in: the session cookie is then `Secure` by default and the wrong-key lockout (10 per minute) can tell clients apart |
+| `ANKERCTL_CAMERA_TOKEN` | *(generated)* | Camera-only credential for clients that can only use a URL, such as Home Assistant's MJPEG camera. Generated into `camera_token.key` in the config directory when unset |
+| `FLASK_SESSION_COOKIE_SECURE` | *(follows `ANKERCTL_TRUST_PROXY`)* | Force the session cookie's `Secure` flag on or off |
+| `FLASK_PERMANENT_SESSION_LIFETIME` | `31536000` | How long a browser stays signed in, in seconds (default one year) |
 | **Feature Flags** | | |
 | `ANKERCTL_DEV_MODE` | `false` | Enable the Debug tab and `/api/debug/*` endpoints |
 | `ANKERCTL_LOG_DIR` | *(unset)* | Directory for log files; enables file logging when set |
@@ -392,6 +396,8 @@ ankerctl is configured through environment variables. For Docker deployments, co
 | `HA_MQTT_PORT` | `1883` | Home Assistant MQTT broker port |
 | `HA_MQTT_USER` | *(unset)* | MQTT broker username |
 | `HA_MQTT_PASSWORD` | *(unset)* | MQTT broker password |
+| `HA_MQTT_TLS` | `false` | Connect to the Home Assistant MQTT broker over TLS |
+| `HA_MQTT_CA_CERT` | *(unset)* | CA certificate for the broker when `HA_MQTT_TLS` is on (system CAs otherwise) |
 | `HA_MQTT_DISCOVERY_PREFIX` | `homeassistant` | Home Assistant discovery topic prefix |
 | `HA_MQTT_TOPIC_PREFIX` | `ankerctl` | State/command topic prefix |
 

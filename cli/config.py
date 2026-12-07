@@ -2,6 +2,7 @@ import logging as log
 import contextlib
 import json
 import os
+import tempfile
 import re
 from datetime import datetime
 
@@ -91,11 +92,23 @@ class BaseConfigManager:
             return default
 
     def save(self, name, value):
+        """Write atomically with mode 0600 from the first byte (SEC-16).
+
+        NamedTemporaryFile creates a unique file (0600) per call, so concurrent saves from
+        request threads, which share one PID, no longer write the same temporary file.
+        """
         path = self.config_path(name)
-        tmp_path = path.with_name(f"{path.name}.tmp-{os.getpid()}")
-        tmp_path.write_text(json.dumps(value, default=self._save_json, indent=2) + "\n")
-        tmp_path.chmod(0o600)
-        os.replace(tmp_path, path)
+        data = json.dumps(value, default=self._save_json, indent=2) + "\n"
+        with tempfile.NamedTemporaryFile("w", dir=path.parent, prefix=f".{path.name}.", suffix=".tmp", delete=False) as tmp:
+            tmp.write(data)
+            tmp.flush()
+            os.fsync(tmp.fileno())
+        try:
+            os.replace(tmp.name, path)
+        except BaseException:
+            with contextlib.suppress(OSError):
+                os.unlink(tmp.name)
+            raise
 
 
 class AnkerConfigManager(BaseConfigManager):

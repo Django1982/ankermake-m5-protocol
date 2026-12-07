@@ -28,7 +28,7 @@ ports_description:
   4470/tcp: ankerctl Web UI
 
 # Watchdog — Supervisor auto-restarts the addon if health fails
-watchdog: http://[HOST]:4470/api/health
+watchdog: http://[HOST]:[PORT:4470]/api/health
 
 startup: application
 boot: auto
@@ -55,15 +55,15 @@ options:
 schema:
   flask_host: str
   flask_port: port
-  flask_secret_key: str?
-  ankerctl_api_key: str?
+  flask_secret_key: password?
+  ankerctl_api_key: password?
   printer_index: int
   upload_rate_mbps: "list(5|10|25|50|100)"
   timelapse_enabled: bool
   timelapse_interval_sec: int
   apprise_enabled: bool
   apprise_server_url: str?
-  apprise_key: str?
+  apprise_key: password?
   ha_mqtt_enabled: bool
   ha_mqtt_host: str
   ha_mqtt_port: port

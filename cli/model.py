@@ -90,6 +90,9 @@ def default_home_assistant_config():
         "node_id": "ankermake_m5",
         "ha_base_url": os.getenv("HA_BASE_URL", ""),
         "ha_token": os.getenv("HA_TOKEN", ""),
+        # TLS to the Home Assistant MQTT broker (SEC-14); off by default for compatibility.
+        "mqtt_tls": os.getenv("HA_MQTT_TLS", "false").lower() in ("true", "1", "yes"),
+        "mqtt_ca_cert": os.getenv("HA_MQTT_CA_CERT", ""),
     }
 
 

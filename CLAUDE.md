@@ -219,6 +219,12 @@ ANKERCTL_API_KEY       # API key for write-operation auth (unset = no auth)
 ANKERCTL_MQTT_CA_CERT  # CA cert path for local MQTT broker TLS verification (same as --mqtt-ca-cert)
 ANKERCTL_ENV_OVERRIDES_CONFIG=1  # Env vars win over values stored in the config file
                                  # (default: config file wins, shadowed env var is warned once)
+ANKERCTL_TRUST_PROXY=true  # Trust one reverse-proxy hop (X-Forwarded-*): Secure cookie by default,
+                           # per-client wrong-key lockout (default: false)
+ANKERCTL_CAMERA_TOKEN      # Camera-only token for URL-only clients (HA MJPEG camera);
+                           # generated into <config_root>/camera_token.key if unset
+FLASK_SESSION_COOKIE_SECURE      # Force the session cookie's Secure flag (default: follows TRUST_PROXY)
+FLASK_PERMANENT_SESSION_LIFETIME # Browser sign-in lifetime in seconds (default: 1 year)
 
 # --- Networking ---
 PPPP_LOCAL_PORT_RANGE  # Optional "LOW-HIGH" UDP range (e.g. 32109-32140) for LAN PPPP sockets
@@ -278,6 +284,8 @@ HA_MQTT_HOST=localhost         # HA MQTT broker host
 HA_MQTT_PORT=1883              # HA MQTT broker port
 HA_MQTT_USER                   # MQTT broker username (optional)
 HA_MQTT_PASSWORD               # MQTT broker password (optional)
+HA_MQTT_TLS=false              # Connect to the HA MQTT broker over TLS
+HA_MQTT_CA_CERT                # CA certificate for the broker (system CAs if unset)
 HA_MQTT_DISCOVERY_PREFIX=homeassistant  # HA discovery prefix
 HA_MQTT_TOPIC_PREFIX=ankerctl  # State/command topic prefix
 HA_BASE_URL=http://homeassistant.local:8123  # HA REST API base URL for MJPEG camera auto-registration

@@ -641,8 +641,10 @@ def test_timelapse_take_snapshot_retries_and_restores_light(monkeypatch, tmp_pat
 
     assert len(captures) == 1
     assert captures[0]["ffmpeg_path"] == "resolved-ffmpeg"
-    assert captures[0]["api_key"] == "secret-key"
-    assert captures[0]["extra_headers"] == "X-Api-Key: secret-key\r\n"
+    # The API key is never handed to ffmpeg (SEC-08): it authenticates with the internal token.
+    assert "api_key" not in captures[0]
+    assert "secret-key" not in repr(captures[0])
+    assert captures[0]["extra_headers"] == __import__("web")._internal_video_header()
     assert captures[0]["for_timelapse"] is True
     assert captures[0]["camera_settings"]["effective_source"] == "printer"
     assert light_calls == [True, False]
@@ -985,8 +987,9 @@ def test_timelapse_service_uses_per_printer_settings_when_present(tmp_path):
 
 def test_timelapse_reload_config_applies_saved_output_dir(tmp_path):
     cfg = FakeConfigManager(tmp_path)
-    initial_dir = tmp_path / "captures-initial"
-    updated_dir = tmp_path / "captures-updated"
+    # Inside <config root>/captures: output directories outside it are refused (SEC-04).
+    initial_dir = tmp_path / "captures" / "initial"
+    updated_dir = tmp_path / "captures" / "updated"
     cfg._cfg.timelapse["output_dir"] = str(initial_dir)
 
     svc = TimelapseService(cfg)

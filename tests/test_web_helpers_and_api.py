@@ -354,8 +354,9 @@ def test_server_reload_uses_pending_flash_message(monkeypatch):
                 "message": "Configuration imported from open eufyMake Studio for user@example.com with 1 printer.",
                 "category": "success",
             }
+            sess["reload_token"] = "test-token"  # as issued by ankerctl's own redirect (SEC-12)
 
-        response = client.get("/api/ankerctl/server/reload")
+        response = client.get("/api/ankerctl/server/reload?token=test-token")
         with client.session_transaction() as sess:
             flashes = sess.get("_flashes", [])
     finally:
@@ -980,7 +981,7 @@ def test_safe_same_site_redirect_target_rejects_external_style_paths():
 
 
 def test_apikey_url_param_redirects_and_sets_session():
-    """?apikey= should authenticate API requests directly and bootstrap the session."""
+    """?apikey= on an API path answers directly with no session; on a page it signs in (SEC-10)."""
     client = app.test_client()
     old_api_key = app.config.get("api_key")
     app.config["api_key"] = "test-secret-key"
@@ -988,10 +989,13 @@ def test_apikey_url_param_redirects_and_sets_session():
         resp = client.get("/api/health?apikey=test-secret-key&foo=bar")
         assert resp.status_code == 200, f"Expected direct API access, got {resp.status_code}"
         assert "Location" not in resp.headers
-
         with client.session_transaction() as sess:
-            assert sess.get("authenticated"), \
-                "Session should be authenticated after ?apikey= API access"
+            assert not sess.get("authenticated"), "an API URL key must not mint a session"
+
+        page = client.get("/?apikey=test-secret-key&foo=bar")
+        assert page.status_code == 302 and "apikey" not in page.headers["Location"]
+        with client.session_transaction() as sess:
+            assert sess.get("authenticated"), "a page URL key signs the browser in"
     finally:
         app.config["api_key"] = old_api_key
 
