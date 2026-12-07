@@ -270,6 +270,7 @@ from web.lib.service import ServiceManager, RunState, ServiceStoppedError
 
 import web.config
 import web.camera
+import web.hosts
 import web.platform
 import web.timelapse_settings
 import web.util
@@ -6585,6 +6586,17 @@ def _request_from_own_origin():
             return False
         return parts.netloc.lower() == (request.host or "").lower()
     return request.headers.get("Sec-Fetch-Site") in (None, "", "same-origin", "none")
+
+
+@app.before_request
+def _check_request_host():
+    """Without an API key, refuse public host names (DNS rebinding)."""
+    if app.config.get("api_key") or web.hosts.is_trusted_host(request.host):
+        return None
+    log.warning("Refused request for unknown host name %r", request.host)
+    return jsonify({
+        "error": "Unknown host name. Set an API key or list the name in ANKERCTL_ALLOWED_HOSTS."
+    }), 403
 
 
 @app.before_request
