@@ -28,8 +28,8 @@ There are three factory classmethods on `AnkerPPPPBaseApi` that create UDP socke
 Read the constants at the top of `ppppapi.py` before touching anything:
 
 ```python
-PPPP_LAN_PORT = 32108   # LAN discovery port (LanSearch / PunchPkt)
-PPPP_WAN_PORT = 32100   # PPPP session port (file upload, camera, control)
+PPPP_LAN_PORT = 32108  # LAN discovery port (LanSearch / PunchPkt)
+PPPP_WAN_PORT = 32100  # PPPP session port (file upload, camera, control)
 ```
 
 | Classmethod | Remote target (current code) | Direction | Local port to bind |
@@ -78,13 +78,13 @@ def _configure_udp_socket(sock, *, broadcast=False, local_port=None):
 
     if local_port is not None:
         try:
-            sock.bind(('', local_port))
+            sock.bind(("", local_port))
         except OSError as e:
             import errno
+
             if e.errno == errno.EADDRINUSE:
                 raise RuntimeError(
-                    f"PPPP local port {local_port} already in use — "
-                    "is another ankerctl instance running?"
+                    f"PPPP local port {local_port} already in use — is another ankerctl instance running?"
                 ) from e
             raise
 
@@ -104,7 +104,7 @@ The current `open_lan` delegates to `open(duid, host, PPPP_LAN_PORT)`. Stop dele
 def open_lan(cls, duid, host):
     sock = _configure_udp_socket(
         socket.socket(socket.AF_INET, socket.SOCK_DGRAM),
-        local_port=PPPP_LAN_PORT,   # bind locally to 32108
+        local_port=PPPP_LAN_PORT,  # bind locally to 32108
     )
     return cls(sock, duid, addr=(host, PPPP_LAN_PORT))
 ```
@@ -119,7 +119,7 @@ def open_broadcast(cls):
     sock = _configure_udp_socket(
         socket.socket(socket.AF_INET, socket.SOCK_DGRAM),
         broadcast=True,
-        local_port=PPPP_LAN_PORT,   # 32108
+        local_port=PPPP_LAN_PORT,  # 32108
     )
     addr = ("255.255.255.255", PPPP_LAN_PORT)
     return cls(sock, duid=None, addr=addr)
@@ -176,11 +176,13 @@ If you want to verify the bind directly in a test, this is the minimum viable ch
 import socket
 from libflagship.ppppapi import AnkerPPPPBaseApi, PPPP_LAN_PORT, PPPP_WAN_PORT
 
+
 def test_open_lan_binds_fixed_port():
     api = AnkerPPPPBaseApi.open_lan("FAKE-DUID", "127.0.0.1")
     name = api.sock.getsockname()
     assert name[1] == PPPP_LAN_PORT, f"expected local port {PPPP_LAN_PORT}, got {name[1]}"
     api.sock.close()
+
 
 def test_open_broadcast_binds_fixed_port():
     api = AnkerPPPPBaseApi.open_broadcast()

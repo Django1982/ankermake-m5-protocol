@@ -5,8 +5,13 @@ import pytest
 import web
 
 PRINTING = {
-    "print": {"print_state": "printing", "last_filename": "cube.gcode", "last_progress": 40,
-              "elapsed": 60, "remaining": 90},
+    "print": {
+        "print_state": "printing",
+        "last_filename": "cube.gcode",
+        "last_progress": 40,
+        "elapsed": 60,
+        "remaining": 90,
+    },
     "temperature": {"nozzle": 210, "nozzle_target": 215, "bed": 60, "bed_target": 60},
 }
 

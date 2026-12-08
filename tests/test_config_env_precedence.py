@@ -4,6 +4,7 @@ Default (unchanged until v2.0.0): a value stored in the config file wins over
 the environment, but the shadowing is reported once per variable. With
 ANKERCTL_ENV_OVERRIDES_CONFIG=1 an explicitly set environment value wins.
 """
+
 import pytest
 
 import cli.model
@@ -12,15 +13,27 @@ from cli.model import Account, Config
 
 ENV_VARS = (
     "ANKERCTL_ENV_OVERRIDES_CONFIG",
-    "TIMELAPSE_ENABLED", "TIMELAPSE_INTERVAL_SEC", "TIMELAPSE_MAX_VIDEOS",
-    "TIMELAPSE_SAVE_PERSISTENT", "TIMELAPSE_CAPTURES_DIR", "TIMELAPSE_LIGHT",
+    "TIMELAPSE_ENABLED",
+    "TIMELAPSE_INTERVAL_SEC",
+    "TIMELAPSE_MAX_VIDEOS",
+    "TIMELAPSE_SAVE_PERSISTENT",
+    "TIMELAPSE_CAPTURES_DIR",
+    "TIMELAPSE_LIGHT",
     "TIMELAPSE_CAMERA_SOURCE",
-    "HA_MQTT_ENABLED", "HA_MQTT_HOST", "HA_MQTT_PORT", "HA_MQTT_USER",
-    "HA_MQTT_PASSWORD", "HA_MQTT_DISCOVERY_PREFIX",
-    "FILAMENT_ALLOW_LEGACY_SWAP", "FILAMENT_MANUAL_SWAP_PREHEAT_TEMP_C",
-    "FILAMENT_QUICK_MOVE_LENGTH_MM", "FILAMENT_SWAP_PRIME_LENGTH_MM",
-    "FILAMENT_SWAP_UNLOAD_LENGTH_MM", "FILAMENT_SWAP_LOAD_LENGTH_MM",
-    "FILAMENT_SWAP_HOME_PAUSE_S", "FILAMENT_SWAP_HOME_SETTLE_S",
+    "HA_MQTT_ENABLED",
+    "HA_MQTT_HOST",
+    "HA_MQTT_PORT",
+    "HA_MQTT_USER",
+    "HA_MQTT_PASSWORD",
+    "HA_MQTT_DISCOVERY_PREFIX",
+    "FILAMENT_ALLOW_LEGACY_SWAP",
+    "FILAMENT_MANUAL_SWAP_PREHEAT_TEMP_C",
+    "FILAMENT_QUICK_MOVE_LENGTH_MM",
+    "FILAMENT_SWAP_PRIME_LENGTH_MM",
+    "FILAMENT_SWAP_UNLOAD_LENGTH_MM",
+    "FILAMENT_SWAP_LOAD_LENGTH_MM",
+    "FILAMENT_SWAP_HOME_PAUSE_S",
+    "FILAMENT_SWAP_HOME_SETTLE_S",
 )
 
 
@@ -34,16 +47,18 @@ def _clean_env(monkeypatch):
 
 
 def _load(**sections):
-    return Config.from_dict({
-        "account": Account(
-            auth_token="token",
-            region="eu",
-            user_id="user-1",
-            email="printer@example.com",
-        ),
-        "printers": [],
-        **sections,
-    })
+    return Config.from_dict(
+        {
+            "account": Account(
+                auth_token="token",
+                region="eu",
+                user_id="user-1",
+                email="printer@example.com",
+            ),
+            "printers": [],
+            **sections,
+        }
+    )
 
 
 def test_config_file_wins_by_default_and_shadowing_is_reported_once(monkeypatch, caplog):

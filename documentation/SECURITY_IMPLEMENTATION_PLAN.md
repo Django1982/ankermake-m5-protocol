@@ -38,9 +38,9 @@ Optionaler API-Key für den Webserver. Kein Key = kein Auth (abwärtskompatibel)
 API-Key wird als separate Config-Datei `api_key.json` gespeichert (unabhängig von `default.json`):
 
 ```python
-config.get_api_key()       # → str | None
-config.set_api_key(key)    # → speichert in api_key.json
-config.remove_api_key()    # → löscht api_key.json
+config.get_api_key()  # → str | None
+config.set_api_key(key)  # → speichert in api_key.json
+config.remove_api_key()  # → löscht api_key.json
 ```
 
 **Precedence:** `ANKERCTL_API_KEY` ENV → Config-Datei → kein Auth
@@ -82,8 +82,8 @@ Session-Cookie gültig?      →  Zugriff erlaubt (Browser)
 ### 3.5 — Cookie-Sicherheit
 
 ```python
-app.config['SESSION_COOKIE_SAMESITE'] = 'Strict'   # CSRF-Schutz
-app.config['SESSION_COOKIE_HTTPONLY'] = True         # XSS-Schutz
+app.config["SESSION_COOKIE_SAMESITE"] = "Strict"  # CSRF-Schutz
+app.config["SESSION_COOKIE_HTTPONLY"] = True  # XSS-Schutz
 ```
 
 ### Docker-Nutzung

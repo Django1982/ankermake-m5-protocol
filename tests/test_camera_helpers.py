@@ -231,7 +231,9 @@ def test_capture_snapshot_removes_output_file_when_ffmpeg_times_out(monkeypatch,
     }
 
     try:
-        capture_camera_snapshot_to_file(settings, "/usr/bin/ffmpeg", str(output), host="127.0.0.1", port=4470, timeout=1)
+        capture_camera_snapshot_to_file(
+            settings, "/usr/bin/ffmpeg", str(output), host="127.0.0.1", port=4470, timeout=1
+        )
     except subprocess.TimeoutExpired:
         pass
     else:

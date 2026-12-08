@@ -876,7 +876,6 @@ def _swap_phase(client):
     return None if swap is None else swap["phase"]
 
 
-
 @pytest.mark.parametrize("exc_type", [TimeoutError, RuntimeError, ConnectionError])
 def test_legacy_swap_unload_failure_cools_nozzle(tmp_path, monkeypatch, exc_type):
     sent = []

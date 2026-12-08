@@ -7,6 +7,7 @@ from libflagship.util import enhex
 
 # old v1 "check code"
 
+
 def calc_check_code(sn, mac):
     input = f"{sn}+{sn[-4:]}+{mac}"
     return hashlib.md5(input.encode(), usedforsecurity=False).hexdigest()
@@ -14,13 +15,16 @@ def calc_check_code(sn, mac):
 
 # new v2 "security code"
 
+
 def cal_hw_id_suffix(val):
-    return sum((
-        int(chr(val[-1]), 16),
-        int(chr(val[-2]), 16),
-        int(chr(val[-3]), 16),
-        int(chr(val[-4]), 16),
-    ))
+    return sum(
+        (
+            int(chr(val[-1]), 16),
+            int(chr(val[-2]), 16),
+            int(chr(val[-3]), 16),
+            int(chr(val[-4]), 16),
+        )
+    )
 
 
 def gen_base_code(sn, mac):
@@ -38,18 +42,18 @@ def gen_check_code_v1(base_code, seed):
 
     str = bytearray(sha + sha[10:12])
 
-    if (str[32] < 0x7d) or (str[33] < 0x7d):
+    if (str[32] < 0x7D) or (str[33] < 0x7D):
         str[32] = (str[32] + str[33]) & 0xFF
 
     for x in range(0, 32, 2):
-        if (str[x] < 0x7d) or (str[x+1] < 0x7d):
-            str[x] = (str[x] + str[x+1]) & 0xFF
+        if (str[x] < 0x7D) or (str[x + 1] < 0x7D):
+            str[x] = (str[x] + str[x + 1]) & 0xFF
 
-        if max(0x7d, str[x+1]) < str[x+2]:
-            str[x+1] = str[x+2] - str[x+1]
+        if max(0x7D, str[x + 1]) < str[x + 2]:
+            str[x + 1] = str[x + 2] - str[x + 1]
 
-        if (str[x+1] > 0x7d) and (str[x+1] > str[x+2]):
-            str[x+1] = str[x+1] - str[x+2]
+        if (str[x + 1] > 0x7D) and (str[x + 1] > str[x + 2]):
+            str[x + 1] = str[x + 1] - str[x + 2]
 
     return enhex(str[0x10:0x20]).upper()
 

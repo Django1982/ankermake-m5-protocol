@@ -46,7 +46,7 @@ def pppp_open(config, printer_index, timeout=None, dumpfile=None):
 
     with config.open() as cfg:
         if printer_index < 0 or printer_index >= len(cfg.printers):
-            raise ValueError(f"Printer number {printer_index} out of range, must be in 0..{len(cfg.printers)-1}")
+            raise ValueError(f"Printer number {printer_index} out of range, must be in 0..{len(cfg.printers) - 1}")
         printer = cfg.printers[printer_index]
         ip_addr = pppp_resolve_printer_ip(config, printer, printer_index, dumpfile=dumpfile)
         if not ip_addr:
@@ -77,9 +77,7 @@ def pppp_open(config, printer_index, timeout=None, dumpfile=None):
         # gets a second attempt.
         attempt_deadline = None
         if deadline:
-            attempt_deadline = min(
-                deadline, time.monotonic() + _PPPP_OPEN_ATTEMPT_WINDOW
-            )
+            attempt_deadline = min(deadline, time.monotonic() + _PPPP_OPEN_ATTEMPT_WINDOW)
 
         while api.state != PPPPState.Connected and not api.stopped.is_set():
             if attempt_deadline and time.monotonic() > attempt_deadline:
@@ -176,11 +174,13 @@ def lan_search(config, timeout=1.0, dumpfile=None, retries=_PPPP_LAN_SEARCH_RETR
                     continue
 
                 seen.add((duid, ip_addr))
-                discovered.append({
-                    "duid": duid,
-                    "ip_addr": ip_addr,
-                    "persisted": persist_printer_ip(config, duid, ip_addr),
-                })
+                discovered.append(
+                    {
+                        "duid": duid,
+                        "ip_addr": ip_addr,
+                        "persisted": persist_printer_ip(config, duid, ip_addr),
+                    }
+                )
 
             if time.monotonic() >= deadline:
                 break
@@ -213,10 +213,7 @@ def persist_printer_ip(config, printer_duid, ip_addr, printer_index=None):
                     indexes.append(printer_index)
 
             if not indexes:
-                indexes = [
-                    idx for idx, saved_printer in enumerate(printers)
-                    if saved_printer.p2p_duid == printer_duid
-                ]
+                indexes = [idx for idx, saved_printer in enumerate(printers) if saved_printer.p2p_duid == printer_duid]
 
             if not indexes:
                 return False
@@ -256,8 +253,7 @@ def pppp_resolve_printer_ip(config, printer, printer_index, dumpfile=None, timeo
     if (printer.ip_addr or "").strip():
         fallback_ip = (printer.ip_addr or "").strip()
         log.warning(
-            f"PPPP IP validation failed and LAN search found no match; "
-            f"falling back to saved printer IP {fallback_ip}"
+            f"PPPP IP validation failed and LAN search found no match; falling back to saved printer IP {fallback_ip}"
         )
         return fallback_ip
 
@@ -281,8 +277,7 @@ def _send_xzyh_with_retry(api, data, cmd, reply_timeout, chan=0, retries=2):
                 raise
 
             log.warning(
-                f"Retrying file transfer handshake send after transport timeout "
-                f"(attempt {attempt + 1}/{attempts})"
+                f"Retrying file transfer handshake send after transport timeout (attempt {attempt + 1}/{attempts})"
             )
             api.reset_chan_tx(chan=chan)
 
@@ -336,8 +331,7 @@ def _retry_file_transfer_data(api, chunk, pos, reply_timeout, retries=2):
                 raise
 
             log.warning(
-                f"Retrying file transfer chunk at pos {pos} after transport timeout "
-                f"(attempt {attempt + 1}/{attempts})"
+                f"Retrying file transfer chunk at pos {pos} after transport timeout (attempt {attempt + 1}/{attempts})"
             )
             api.reset_chan_tx(chan=1)
 

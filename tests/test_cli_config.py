@@ -158,12 +158,7 @@ def test_logincache_load_parses_eufymake_webview_blob():
     blob = (
         b"noise-before"
         b"vms-userinfo"
-        b"\x00"
-        + b"2"
-        + token_fragment.encode()
-        + b"\x00"
-        + region_fragment.encode()
-        + b"\x00noise-after"
+        b"\x00" + b"2" + token_fragment.encode() + b"\x00" + region_fragment.encode() + b"\x00noise-after"
     )
 
     parsed = logincache.load(blob)
@@ -205,7 +200,7 @@ def test_import_config_recovers_truncated_webview_auth_token(monkeypatch):
         "cli.config.load_config_from_api",
         lambda auth_token, region, insecure: (
             load_calls.append((auth_token, region, insecure)),
-            cfg if auth_token == expected_token else (_ for _ in ()).throw(Exception("bad token"))
+            cfg if auth_token == expected_token else (_ for _ in ()).throw(Exception("bad token")),
         )[1],
     )
     monkeypatch.setattr("cli.config.get_printer_ips", lambda config: {})

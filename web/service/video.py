@@ -52,9 +52,7 @@ VIDEO_PROFILES = [
 
 VIDEO_PROFILES_BY_ID = {profile["id"]: profile for profile in VIDEO_PROFILES}
 VIDEO_PROFILES_BY_MODE = {
-    profile["live_mode"]: profile
-    for profile in VIDEO_PROFILES
-    if profile.get("live_mode") is not None
+    profile["live_mode"]: profile for profile in VIDEO_PROFILES if profile.get("live_mode") is not None
 }
 VIDEO_PROFILE_DEFAULT_ID = "hd" if "hd" in VIDEO_PROFILES_BY_ID else VIDEO_PROFILES[0]["id"]
 
@@ -184,10 +182,13 @@ class VideoQueue(Service):
         if not live_auth:
             log.warning("%s: cannot start live view because live auth data is missing", self.name)
             return False
-        self.pppp.api_command(P2PSubCmdType.START_LIVE, data={
-            "encryptkey": live_auth["encryptkey"],
-            "accountId": live_auth["accountId"],
-        })
+        self.pppp.api_command(
+            P2PSubCmdType.START_LIVE,
+            data={
+                "encryptkey": live_auth["encryptkey"],
+                "accountId": live_auth["accountId"],
+            },
+        )
         return True
 
     def _live_auth_data(self):
@@ -223,9 +224,12 @@ class VideoQueue(Service):
         self.saved_light_state = light  # Track desired state regardless of connection
         if not self.pppp:
             return False
-        self.pppp.api_command(P2PSubCmdType.LIGHT_STATE_SWITCH, data={
-            "open": light,
-        })
+        self.pppp.api_command(
+            P2PSubCmdType.LIGHT_STATE_SWITCH,
+            data={
+                "open": light,
+            },
+        )
         log.info("%s: light %s", self.name, "on" if light else "off")
         return True
 
@@ -719,7 +723,12 @@ class VideoQueue(Service):
                 if self._handler in self.pppp.xzyh_handlers:
                     self.pppp.xzyh_handlers.remove(self._handler)
 
-        release_pppp = (not self.wanted) or (not self._video_requested()) or getattr(app.svc, "shutting_down", False) or self._recycle_pppp_on_restart
+        release_pppp = (
+            (not self.wanted)
+            or (not self._video_requested())
+            or getattr(app.svc, "shutting_down", False)
+            or self._recycle_pppp_on_restart
+        )
         if self.pppp and self._pppp_ref_held and release_pppp:
             if self._recycle_pppp_on_restart:
                 log.info("%s: releasing PPPP so it can be recycled for video recovery", self.name)
@@ -737,7 +746,6 @@ class VideoQueue(Service):
         if self._recycle_pppp_on_restart and self.wanted and self._video_requested():
             log.info("%s: PPPP will be reacquired on the next worker start", self.name)
         self._recycle_pppp_on_restart = False
-
 
     def viewer_connected(self):
         with self._lock:

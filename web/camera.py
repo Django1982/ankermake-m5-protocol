@@ -10,7 +10,8 @@ import cli.model
 def _scrub_url_credentials(text):
     """Remove embedded credentials from URLs in ffmpeg error output."""
     import re
-    return re.sub(r'([a-z]+://)([^:@/\s]+:[^@/\s]+@)', r'\1***@', text)
+
+    return re.sub(r"([a-z]+://)([^:@/\s]+:[^@/\s]+@)", r"\1***@", text)
 
 
 CAMERA_SOURCE_PRINTER = "printer"
@@ -146,7 +147,11 @@ def resolve_camera_settings(cfg, printer_index=0, source_override=None):
     elif not printer_supported and not external_configured:
         detail = "This printer does not expose a built-in camera. Configure an external feed in Setup -> Camera."
     elif effective_source == CAMERA_SOURCE_EXTERNAL:
-        detail = "Using external camera live stream." if external["stream_url"] else "Using external camera snapshot preview."
+        detail = (
+            "Using external camera live stream."
+            if external["stream_url"]
+            else "Using external camera snapshot preview."
+        )
     else:
         detail = "No camera source is ready yet."
 
@@ -260,7 +265,9 @@ def _scale_filter(scale):
     )
 
 
-def _run_ffmpeg_snapshot(ffmpeg_path, input_url, output_path, *, timeout, input_args=None, format_hint=None, scale=None):
+def _run_ffmpeg_snapshot(
+    ffmpeg_path, input_url, output_path, *, timeout, input_args=None, format_hint=None, scale=None
+):
     attempts = []
     if format_hint:
         attempts.append(["-f", format_hint])
@@ -351,19 +358,31 @@ def open_external_mjpeg_stream(ffmpeg_path, input_url, *, scale=None):
         raise CameraCaptureError(f"External camera stream could not start ffmpeg: {exc}") from exc
 
 
-def open_printer_mjpeg_stream(ffmpeg_path, video_url, *, fps=5, scale=None, quality=5, extra_headers: str | None = None):
+def open_printer_mjpeg_stream(
+    ffmpeg_path, video_url, *, fps=5, scale=None, quality=5, extra_headers: str | None = None
+):
     """Open an MJPEG stream by transcoding the printer's raw H.264 /video endpoint."""
     cmd = [
-        ffmpeg_path, "-loglevel", "error", "-nostdin",
-        "-f", "h264",
+        ffmpeg_path,
+        "-loglevel",
+        "error",
+        "-nostdin",
+        "-f",
+        "h264",
     ]
     if extra_headers:
         cmd.extend(["-headers", extra_headers])
-    cmd.extend([
-        "-i", video_url,
-        "-an", "-sn", "-dn",
-        "-r", str(fps),
-    ])
+    cmd.extend(
+        [
+            "-i",
+            video_url,
+            "-an",
+            "-sn",
+            "-dn",
+            "-r",
+            str(fps),
+        ]
+    )
     vf = _mjpeg_filter(scale)
     if vf:
         cmd.extend(["-vf", vf])
@@ -379,7 +398,9 @@ def open_printer_mjpeg_stream(ffmpeg_path, video_url, *, fps=5, scale=None, qual
         raise CameraCaptureError(f"Printer MJPEG stream could not start ffmpeg: {exc}") from exc
 
 
-def iter_mjpeg_frames(proc, *, chunk_size=8192, max_buffer=4 * 1024 * 1024, stale_timeout=_MJPEG_STALE_READ_TIMEOUT_SEC):
+def iter_mjpeg_frames(
+    proc, *, chunk_size=8192, max_buffer=4 * 1024 * 1024, stale_timeout=_MJPEG_STALE_READ_TIMEOUT_SEC
+):
     stdout = getattr(proc, "stdout", None)
     if stdout is None:
         return
@@ -445,8 +466,8 @@ def iter_mjpeg_frames(proc, *, chunk_size=8192, max_buffer=4 * 1024 * 1024, stal
                     # the partial frame instead of buffering without bound.
                     buffer.clear()
                 break
-            frame = bytes(buffer[start:end + 2])
-            del buffer[:end + 2]
+            frame = bytes(buffer[start : end + 2])
+            del buffer[: end + 2]
             yield frame
 
 

@@ -25,6 +25,7 @@ Run from project root:
 """
 
 import sys
+
 sys.path.append(".")
 
 import argparse
@@ -75,27 +76,44 @@ def parse_args():
     )
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument(
-        "--value", "-v", type=int, choices=[0, 1, 2], metavar="{0,1,2}",
+        "--value",
+        "-v",
+        type=int,
+        choices=[0, 1, 2],
+        metavar="{0,1,2}",
         help="Control value: 0=STOP  1=PAUSE  2=RESUME",
     )
     group.add_argument(
-        "--monitor", "-m", action="store_true",
+        "--monitor",
+        "-m",
+        action="store_true",
         help="Monitor only — do not send any command",
     )
     parser.add_argument(
-        "--format", "-f", choices=["flat", "nested", "both"], default="both",
+        "--format",
+        "-f",
+        choices=["flat", "nested", "both"],
+        default="both",
         help="Payload format: flat | nested | both (default: both — flat first, then nested)",
     )
     parser.add_argument(
-        "--wait", "-w", type=float, default=2.0,
+        "--wait",
+        "-w",
+        type=float,
+        default=2.0,
         help="Seconds to wait after connect before sending (default: 2.0)",
     )
     parser.add_argument(
-        "--listen", "-l", type=float, default=10.0,
+        "--listen",
+        "-l",
+        type=float,
+        default=10.0,
         help="Seconds to listen after sending (default: 10.0)",
     )
     parser.add_argument(
-        "--insecure", "-k", action="store_true",
+        "--insecure",
+        "-k",
+        action="store_true",
         help="Disable TLS certificate validation",
     )
     return parser.parse_args()
@@ -106,6 +124,7 @@ def main():
 
     if args.insecure:
         import urllib3
+
         urllib3.disable_warnings()
 
     # Load username for nested format (email is used as userName)

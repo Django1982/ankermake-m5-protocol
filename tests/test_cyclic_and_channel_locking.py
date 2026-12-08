@@ -8,16 +8,19 @@ from libflagship.cyclic import CyclicU16 as C
 from libflagship.ppppapi import Channel, Wire
 
 
-@pytest.mark.parametrize("older,newer", [
-    (0xFFF0, 0x0100),   # 0x110 apart across the wrap (old window was 0x100)
-    (0xFFFE, 0x0110),
-    (0xF000, 0x0F00),
-    (0x7FFF, 0x8000),   # the case a 0x8000 "wrap" setting breaks
-    (0x0001, 0x0002),
-    (0x0090, 0x0120),
-    (0xFFFE, 0x0010),
-    (0x8000, 0xFFFF),
-])
+@pytest.mark.parametrize(
+    "older,newer",
+    [
+        (0xFFF0, 0x0100),  # 0x110 apart across the wrap (old window was 0x100)
+        (0xFFFE, 0x0110),
+        (0xF000, 0x0F00),
+        (0x7FFF, 0x8000),  # the case a 0x8000 "wrap" setting breaks
+        (0x0001, 0x0002),
+        (0x0090, 0x0120),
+        (0xFFFE, 0x0010),
+        (0x8000, 0xFFFF),
+    ],
+)
 def test_ordering_is_modular_within_half_the_space(older, newer):
     assert C(older) < C(newer)
     assert C(newer) > C(older)

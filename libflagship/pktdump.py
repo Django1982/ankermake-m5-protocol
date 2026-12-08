@@ -3,7 +3,6 @@ from .util import enhex
 
 
 class PacketWriter:
-
     def __init__(self, fd):
         self.fd = fd
 

@@ -1,4 +1,5 @@
 """/api/ankerctl/server/reload re-registers services for the current printers (BUG-18)."""
+
 from contextlib import contextmanager
 from datetime import datetime
 
@@ -51,9 +52,16 @@ class _FakeServices:
 
 @pytest.fixture
 def reload_env(monkeypatch):
-    saved = {key: app.config.get(key) for key in (
-        "config", "login", "printer_index", "video_supported", "unsupported_device",
-    )}
+    saved = {
+        key: app.config.get(key)
+        for key in (
+            "config",
+            "login",
+            "printer_index",
+            "video_supported",
+            "unsupported_device",
+        )
+    }
     old_svc = app.svc
     registered = []
 

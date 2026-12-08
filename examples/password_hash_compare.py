@@ -67,25 +67,31 @@ def main():
 
     combos = []
     combos.extend(variants(pw))
-    combos.extend([
-        ("utf8_nfkc", unicodedata.normalize("NFKC", pw).encode("utf-8")),
-        ("utf8_nfc", unicodedata.normalize("NFC", pw).encode("utf-8")),
-    ])
+    combos.extend(
+        [
+            ("utf8_nfkc", unicodedata.normalize("NFKC", pw).encode("utf-8")),
+            ("utf8_nfc", unicodedata.normalize("NFC", pw).encode("utf-8")),
+        ]
+    )
     if email:
-        combos.extend([
-            ("utf8_pw+email", (pw + email).encode("utf-8")),
-            ("utf8_email+pw", (email + pw).encode("utf-8")),
-            ("utf8_pw:email", (pw + ":" + email).encode("utf-8")),
-            ("utf8_email:pw", (email + ":" + pw).encode("utf-8")),
-            ("utf8_pw|email", (pw + "|" + email).encode("utf-8")),
-            ("utf8_email|pw", (email + "|" + pw).encode("utf-8")),
-            ("utf8_pw+email_lower", (pw + email.lower()).encode("utf-8")),
-            ("utf8_email_lower+pw", (email.lower() + pw).encode("utf-8")),
-        ])
-    combos.extend([
-        ("utf8_pw_lower", pw.lower().encode("utf-8")),
-        ("utf8_pw_upper", pw.upper().encode("utf-8")),
-    ])
+        combos.extend(
+            [
+                ("utf8_pw+email", (pw + email).encode("utf-8")),
+                ("utf8_email+pw", (email + pw).encode("utf-8")),
+                ("utf8_pw:email", (pw + ":" + email).encode("utf-8")),
+                ("utf8_email:pw", (email + ":" + pw).encode("utf-8")),
+                ("utf8_pw|email", (pw + "|" + email).encode("utf-8")),
+                ("utf8_email|pw", (email + "|" + pw).encode("utf-8")),
+                ("utf8_pw+email_lower", (pw + email.lower()).encode("utf-8")),
+                ("utf8_email_lower+pw", (email.lower() + pw).encode("utf-8")),
+            ]
+        )
+    combos.extend(
+        [
+            ("utf8_pw_lower", pw.lower().encode("utf-8")),
+            ("utf8_pw_upper", pw.upper().encode("utf-8")),
+        ]
+    )
 
     print("\nQuick compare (sha256_b64):")
     for label, data in combos:
@@ -119,15 +125,17 @@ def main():
 
     # salted variants (simple)
     salts = ["anker", "ankermake", "eufymake", "makeitreal"]
-    salts.extend([
-        "ff7c6c8fb3ced4ffdecb077e9c2dd96d",
-        "2d0b871fcc61cf480917e28b39b6eda4",
-        "ff7c6c8fb3ced4ffdecb077e9c2dd96dVLnZd6hxIluly0+5F9o4NiOrGCqFIGBstrL/eUJT7ewp27bvKA+Qa3hcUL9cnLd1OrrZnSAaR6zWQA8R+1Wu+g==",
-        "2d0b871fcc61cf480917e28b39b6eda4pxos5B9AKU9IHxQA/QKBzKwNahImLAWSim0gzCCbsmPwPynXpyO65byMFQuzTK/tjdj7u+tCVqRUTc+wk1JFfg==",
-        "7uJ2pCUU57A=",
-        "1FCAFFBA5D13D4838BE780492C30821A",
-        "H4sIAAAAAAAAAK1WW2/iOBT+K5VfN0Zx7rDaB8pliqZ02ELL7O6MKpOcpFYdG9kOLar47ysnKYVu2c5I0wfUc853vnO1nWc0GsxR7xmNnlJeZTB6MqAE5QMpclZMMj0Rl7JAPaMqcFCjvZTFgqoCDOohyAq404auOKCdg0ZZAQ3Ics4UaFAbGCq5HuU5pGZGt1zSzBozpq3XGKipFGjU++cdPPruoJQzEGbMuAFlHUsmbkFpJgXqIRJ4Hbfjh92wE/rIQSV9OjQG1hglbsdFu52DZpQJ8yXPNZiFokJzapgUY6kGslxLzQxkH2T4McGvSTl6SfmCmQVocy5VBuqaZqzSY6nmhqYPTBQDKQw8fdDWH6L4RWl7bdqPG29ORbaSTyeSmmjJqYEWBNkkV7QEjb7vHLRkmbnvi+wCWHFv+rreC2HqXveNUWxVGdBfxBVoA9l8U/x//T9NVydhV3kJq2uTnqKtjTeirAwsFE0f9PIexIymD2D6SrFNW82wdWUc5lttoOynKWg9uIf0gTNtTtC/xQ+ZgtRItZ0YUHXu51w2DDVVk7SwNMtbr59lzGIonylp3T8zziFbAIcSjNraoCDexiz1Ela3DB4/9rfR/ryZDCzRmtrZGVCW5BkJWgLqofSeCgEcOWhDeWU1Y7Rz9mZYy/T+wOi7zd8hRoGxp6xkpr5h7qS4e2QK7gwrQVbmrmScMw2pFJk+oPIsi03wywaUYhmMNiCMPlVzY+1zLh8v7Ty+OycqaqEvrDX4NeqUpUpqmZvOElbnSj5qUJ2Zkkauqrxz83naacY5UzJnHBzXIeHvP+BkqNGdS1nMDVXGcZ3gZ5zsvcTBQO3XNGU/w5lcz6k1179MFKcaNJYqhb3bHu2gUtu3ALS5ESyXqhwy3RwnJsUF00YWipan+1koWa29fRpHEzxcgwxyWnHzycLfQx+Bq4fyJOXhTuzzO7kXr4hPcmNfRZHCRwuy9/lwSQZyzbg0U5lBpzm2mUMch/hxEPgkCrxuVA+svYrGTGlzXYnX13VUrs32fdN/qwHIVYpqtjkU5cv1Z8HT/qTPOeqhnHJtO7Zcjo4VOl3nldW49f9FRVX2ImzsU+E6aOpH4UAqOPasHxdh5qA2LAX9Jg6svi6OVedMFMcaW+CxZt/CG21jt3r7VALN6oE8o9GCFqiHviH2G80ienN+OzqfX95OVtuLz1dlRq+Hy4vplevS7sC/ir4O/qZ/9f/4hmy8pzWre4amUjhnLjkbQnrmuV545sY9l/Q87+zTdFHXVgmjtgOZ2cEOR8hB9thVutXUt9DLN9Nk2ORlP7bQDF9j4iZeGLuYYEKcGR7iwPOTBHs4QsefUQ06Jl0v8rCPI6eV49i1criXwzB+lX0SBgnBBCeNHHVDP/RxgONWjknXP+ALA0JigiPcbWUv8VwX+zio5SgJ4gB3MfEa0Y1IjBPskVoMQj/2cYKThiyIvCjEoYcJ8dD729u2IA6TKMQBTtDbtWwAQey7JHqtgoTdbhJi8lIlIX6XhNgLmyZaym7i+wEmbV1R5MYJJtjfS/HeO3KTxMMENyUFvpu89jPw4sCyeGi3+xfX4GQBIwsAAA=="
-    ])
+    salts.extend(
+        [
+            "ff7c6c8fb3ced4ffdecb077e9c2dd96d",
+            "2d0b871fcc61cf480917e28b39b6eda4",
+            "ff7c6c8fb3ced4ffdecb077e9c2dd96dVLnZd6hxIluly0+5F9o4NiOrGCqFIGBstrL/eUJT7ewp27bvKA+Qa3hcUL9cnLd1OrrZnSAaR6zWQA8R+1Wu+g==",
+            "2d0b871fcc61cf480917e28b39b6eda4pxos5B9AKU9IHxQA/QKBzKwNahImLAWSim0gzCCbsmPwPynXpyO65byMFQuzTK/tjdj7u+tCVqRUTc+wk1JFfg==",
+            "7uJ2pCUU57A=",
+            "1FCAFFBA5D13D4838BE780492C30821A",
+            "H4sIAAAAAAAAAK1WW2/iOBT+K5VfN0Zx7rDaB8pliqZ02ELL7O6MKpOcpFYdG9kOLar47ysnKYVu2c5I0wfUc853vnO1nWc0GsxR7xmNnlJeZTB6MqAE5QMpclZMMj0Rl7JAPaMqcFCjvZTFgqoCDOohyAq404auOKCdg0ZZAQ3Ics4UaFAbGCq5HuU5pGZGt1zSzBozpq3XGKipFGjU++cdPPruoJQzEGbMuAFlHUsmbkFpJgXqIRJ4Hbfjh92wE/rIQSV9OjQG1hglbsdFu52DZpQJ8yXPNZiFokJzapgUY6kGslxLzQxkH2T4McGvSTl6SfmCmQVocy5VBuqaZqzSY6nmhqYPTBQDKQw8fdDWH6L4RWl7bdqPG29ORbaSTyeSmmjJqYEWBNkkV7QEjb7vHLRkmbnvi+wCWHFv+rreC2HqXveNUWxVGdBfxBVoA9l8U/x//T9NVydhV3kJq2uTnqKtjTeirAwsFE0f9PIexIymD2D6SrFNW82wdWUc5lttoOynKWg9uIf0gTNtTtC/xQ+ZgtRItZ0YUHXu51w2DDVVk7SwNMtbr59lzGIonylp3T8zziFbAIcSjNraoCDexiz1Ela3DB4/9rfR/ryZDCzRmtrZGVCW5BkJWgLqofSeCgEcOWhDeWU1Y7Rz9mZYy/T+wOi7zd8hRoGxp6xkpr5h7qS4e2QK7gwrQVbmrmScMw2pFJk+oPIsi03wywaUYhmMNiCMPlVzY+1zLh8v7Ty+OycqaqEvrDX4NeqUpUpqmZvOElbnSj5qUJ2Zkkauqrxz83naacY5UzJnHBzXIeHvP+BkqNGdS1nMDVXGcZ3gZ5zsvcTBQO3XNGU/w5lcz6k1179MFKcaNJYqhb3bHu2gUtu3ALS5ESyXqhwy3RwnJsUF00YWipan+1koWa29fRpHEzxcgwxyWnHzycLfQx+Bq4fyJOXhTuzzO7kXr4hPcmNfRZHCRwuy9/lwSQZyzbg0U5lBpzm2mUMch/hxEPgkCrxuVA+svYrGTGlzXYnX13VUrs32fdN/qwHIVYpqtjkU5cv1Z8HT/qTPOeqhnHJtO7Zcjo4VOl3nldW49f9FRVX2ImzsU+E6aOpH4UAqOPasHxdh5qA2LAX9Jg6svi6OVedMFMcaW+CxZt/CG21jt3r7VALN6oE8o9GCFqiHviH2G80ienN+OzqfX95OVtuLz1dlRq+Hy4vplevS7sC/ir4O/qZ/9f/4hmy8pzWre4amUjhnLjkbQnrmuV545sY9l/Q87+zTdFHXVgmjtgOZ2cEOR8hB9thVutXUt9DLN9Nk2ORlP7bQDF9j4iZeGLuYYEKcGR7iwPOTBHs4QsefUQ06Jl0v8rCPI6eV49i1criXwzB+lX0SBgnBBCeNHHVDP/RxgONWjknXP+ALA0JigiPcbWUv8VwX+zio5SgJ4gB3MfEa0Y1IjBPskVoMQj/2cYKThiyIvCjEoYcJ8dD729u2IA6TKMQBTtDbtWwAQey7JHqtgoTdbhJi8lIlIX6XhNgLmyZaym7i+wEmbV1R5MYJJtjfS/HeO3KTxMMENyUFvpu89jPw4sCyeGi3+xfX4GQBIwsAAA==",
+        ]
+    )
     if email:
         salts.extend([email, email.lower(), email.upper()])
     if share_key:

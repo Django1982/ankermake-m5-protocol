@@ -59,9 +59,13 @@ def _base_config():
 def _install_app_state(cfg=None, mqtt=None, config_root=None):
     cfg = cfg or _base_config()
     manager = FakeConfigManager(cfg, config_root=config_root)
-    mqtt = mqtt if mqtt is not None else SimpleNamespace(
-        timelapse=SimpleNamespace(reload_config=lambda config: None),
-        ha=SimpleNamespace(reload_config=lambda config: None),
+    mqtt = (
+        mqtt
+        if mqtt is not None
+        else SimpleNamespace(
+            timelapse=SimpleNamespace(reload_config=lambda config: None),
+            ha=SimpleNamespace(reload_config=lambda config: None),
+        )
     )
 
     old = {
@@ -146,7 +150,9 @@ def test_notifications_settings_get_update_and_test(monkeypatch):
         got = client.get("/api/notifications/settings", headers={"X-Api-Key": "secret-key-123456"})
         updated = client.post(
             "/api/notifications/settings",
-            json={"apprise": {"enabled": True, "server_url": "https://notify.example", "events": {"print_started": False}}},
+            json={
+                "apprise": {"enabled": True, "server_url": "https://notify.example", "events": {"print_started": False}}
+            },
             headers={"X-Api-Key": "secret-key-123456"},
         )
         tested = client.post(

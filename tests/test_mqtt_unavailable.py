@@ -166,6 +166,7 @@ def test_start_back_off_resets_after_a_successful_start(never_ready, monkeypatch
 
 def test_explicit_exception_delay_still_wins(never_ready, monkeypatch):
     _park(never_ready)
+
     class Slow(Exception):
         delay = 7
 

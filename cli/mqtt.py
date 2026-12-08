@@ -28,7 +28,7 @@ def mqtt_open(config, printer_index, insecure, mqtt_ca_cert=None):
 
     with config.open() as cfg:
         if printer_index < 0 or printer_index >= len(cfg.printers):
-            raise ValueError(f"Printer number {printer_index} out of range, must be in 0..{len(cfg.printers)-1}")
+            raise ValueError(f"Printer number {printer_index} out of range, must be in 0..{len(cfg.printers) - 1}")
         printer = cfg.printers[printer_index]
         acct = cfg.account
         server = servertable[acct.region]
@@ -122,12 +122,14 @@ def parse_file_list_replies(replies, requested_source=None):
                 timestamp = int(timestamp) if timestamp is not None else None
             except (TypeError, ValueError):
                 timestamp = None
-            files.append({
-                "name": entry.get("name"),
-                "path": entry.get("path"),
-                "timestamp": timestamp,
-                "source": inferred_source,
-            })
+            files.append(
+                {
+                    "name": entry.get("name"),
+                    "path": entry.get("path"),
+                    "timestamp": timestamp,
+                    "source": inferred_source,
+                }
+            )
 
     return {
         "reply_count": len(parsed_replies),

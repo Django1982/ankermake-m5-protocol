@@ -15,7 +15,7 @@ _WEBVIEW_USERINFO_KEYS = (
 )
 _WEBVIEW_FRAGMENT_RE = re.compile(rb"[A-Za-z0-9+/=]{20,}")
 _WEBVIEW_TOKEN_RE = re.compile(r"([0-9a-f]{47,48})%")
-_WEBVIEW_REGION_RE = re.compile(r'%22ab_code%22%3A%22([A-Z]{2})%22')
+_WEBVIEW_REGION_RE = re.compile(r"%22ab_code%22%3A%22([A-Z]{2})%22")
 _WEBVIEW_JSON_TOKEN_RE = re.compile(r'"auth_token"\s*:\s*"([0-9a-f]{47,48})"')
 _WEBVIEW_JSON_REGION_RE = re.compile(r'"ab_code"\s*:\s*"([A-Z]{2})"')
 _WEBVIEW_JSON_USER_ID_RE = re.compile(r'"user_id"\s*:\s*"([^"]+)"')
@@ -66,7 +66,7 @@ def _iter_webview_windows(data):
                 break
             if idx not in seen:
                 seen.add(idx)
-                yield blob[idx:idx + _WEBVIEW_WINDOW_BYTES]
+                yield blob[idx : idx + _WEBVIEW_WINDOW_BYTES]
             start = idx + len(key)
 
 

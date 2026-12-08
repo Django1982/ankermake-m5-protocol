@@ -27,6 +27,7 @@ Services:
     - util: Houses utility services for use in the web module
     - config: Handles configuration manipulation for ankerctl
 """
+
 import hashlib
 import hmac
 import json
@@ -199,11 +200,7 @@ class _PrinterAlertBuffer:
                     return None
             self._recent_keys[alert_key] = now
             stale_before = now - max(float(cooldown_sec or 0) * 4, 60.0)
-            self._recent_keys = {
-                key: seen_at
-                for key, seen_at in self._recent_keys.items()
-                if seen_at >= stale_before
-            }
+            self._recent_keys = {key: seen_at for key, seen_at in self._recent_keys.items() if seen_at >= stale_before}
 
             entry = {
                 "id": self._next_id,
@@ -307,11 +304,11 @@ app.printer_switch_lock = threading.Lock()
 
 def _default_pppp_probe_state():
     return {
-        "result": None,          # None=never probed, True=reachable, False=unreachable
-        "last_time": 0.0,        # time.monotonic() of last completed probe
-        "fail_count": 0,         # consecutive failures since last success
-        "thread": None,          # current probe Thread or None
-        "client_count": 0,       # active WS clients watching pppp-state
+        "result": None,  # None=never probed, True=reachable, False=unreachable
+        "last_time": 0.0,  # time.monotonic() of last completed probe
+        "fail_count": 0,  # consecutive failures since last success
+        "thread": None,  # current probe Thread or None
+        "client_count": 0,  # active WS clients watching pppp-state
     }
 
 
@@ -360,8 +357,8 @@ def _split_request_host(host):
     if host.startswith("["):
         end = host.find("]")
         if end != -1:
-            port = host[end + 1:]
-            return host[:end + 1], (port[1:] if port.startswith(":") and port[1:] else "80")
+            port = host[end + 1 :]
+            return host[: end + 1], (port[1:] if port.startswith(":") and port[1:] else "80")
     if ":" in host:
         name, port = host.split(":", 1)
         return name, port or "80"
@@ -518,9 +515,7 @@ def _get_pppp_probe_state(printer_index=None, create=True):
 def _build_runtime_state_payload(mqtt, cfg=None, printer_index=None):
     state = mqtt.get_state() if mqtt else {}
     payload = dict(state)
-    payload["camera"] = web.camera.runtime_camera_state(
-        _resolve_camera_settings(cfg, printer_index=printer_index)
-    )
+    payload["camera"] = web.camera.runtime_camera_state(_resolve_camera_settings(cfg, printer_index=printer_index))
     return payload
 
 
@@ -536,7 +531,7 @@ def _build_windows_launcher_bat(install_dir):
         raise ValueError("Install directory is required.")
     if not _WINDOWS_INSTALL_DIR_RE.fullmatch(install_dir):
         raise ValueError(
-            'Install directory must be an absolute Windows path (for example C:\\ankerctl) '
+            "Install directory must be an absolute Windows path (for example C:\\ankerctl) "
             'without any of these characters: " & | < > ^ ( ) ! %'
         )
 
@@ -545,7 +540,7 @@ def _build_windows_launcher_bat(install_dir):
         "setlocal",
         f'set "ANKERCTL_DIR={install_dir}"',
         'cd /d "%ANKERCTL_DIR%" || (',
-        '    echo Could not open the Ankerctl folder:',
+        "    echo Could not open the Ankerctl folder:",
         '    echo "%ANKERCTL_DIR%"',
         "    pause",
         "    exit /b 1",
@@ -633,6 +628,7 @@ def _record_printer_alert(
         cooldown_sec=cooldown_sec,
     )
 
+
 def _ensure_private_secret_file(path, nbytes=24):
     """Return the secret in ``path``, creating it 0600 from the first byte if missing (SEC-16).
 
@@ -686,8 +682,10 @@ def _configure_proxy_and_cookies(flask_app, env):
 
 # Session cookie security
 _configure_proxy_and_cookies(app, os.environ)
-app.config['SESSION_COOKIE_SAMESITE'] = 'Strict'
-app.config['SESSION_COOKIE_HTTPONLY'] = True
+app.config["SESSION_COOKIE_SAMESITE"] = "Strict"
+app.config["SESSION_COOKIE_HTTPONLY"] = True
+
+
 def _configure_session_lifetime(flask_app, env):
     """A logged-in browser stays logged in for a year (renewed on every request) unless
     FLASK_PERMANENT_SESSION_LIFETIME gives a positive number of seconds.
@@ -707,9 +705,8 @@ def _configure_session_lifetime(flask_app, env):
         if seconds > 0:
             lifetime = _timedelta(seconds=seconds)
         else:
-            log.warning("FLASK_PERMANENT_SESSION_LIFETIME must be a positive number of seconds; "
-                        "using 365 days")
-    flask_app.config['PERMANENT_SESSION_LIFETIME'] = lifetime
+            log.warning("FLASK_PERMANENT_SESSION_LIFETIME must be a positive number of seconds; using 365 days")
+    flask_app.config["PERMANENT_SESSION_LIFETIME"] = lifetime
 
 
 _configure_session_lifetime(app, os.environ)
@@ -804,6 +801,7 @@ def _session_is_authenticated():
         return False
     return hmac.compare_digest(stored, _api_key_fingerprint(app.config.get("api_key")))
 
+
 app.record_printer_alert = _record_printer_alert
 
 # Resolve log directory once: honour env var, fall back to None on bare metal
@@ -853,11 +851,7 @@ def _mqtt_service_candidates(printer_index=None):
 
     svcs = getattr(app.svc, "svcs", None)
     if isinstance(svcs, dict):
-        if (
-            use_legacy_fallback
-            and LEGACY_MQTT_SERVICE_NAME in svcs
-            and LEGACY_MQTT_SERVICE_NAME not in candidates
-        ):
+        if use_legacy_fallback and LEGACY_MQTT_SERVICE_NAME in svcs and LEGACY_MQTT_SERVICE_NAME not in candidates:
             candidates.append(LEGACY_MQTT_SERVICE_NAME)
         return candidates
 
@@ -880,11 +874,7 @@ def _video_service_candidates(printer_index=None):
 
     svcs = getattr(app.svc, "svcs", None)
     if isinstance(svcs, dict):
-        if (
-            use_legacy_fallback
-            and LEGACY_VIDEO_SERVICE_NAME in svcs
-            and LEGACY_VIDEO_SERVICE_NAME not in candidates
-        ):
+        if use_legacy_fallback and LEGACY_VIDEO_SERVICE_NAME in svcs and LEGACY_VIDEO_SERVICE_NAME not in candidates:
             candidates.append(LEGACY_VIDEO_SERVICE_NAME)
         return candidates
 
@@ -906,11 +896,7 @@ def _pppp_service_candidates(printer_index=None):
 
     svcs = getattr(app.svc, "svcs", None)
     if isinstance(svcs, dict):
-        if (
-            use_legacy_fallback
-            and LEGACY_PPPP_SERVICE_NAME in svcs
-            and LEGACY_PPPP_SERVICE_NAME not in candidates
-        ):
+        if use_legacy_fallback and LEGACY_PPPP_SERVICE_NAME in svcs and LEGACY_PPPP_SERVICE_NAME not in candidates:
             candidates.append(LEGACY_PPPP_SERVICE_NAME)
         return candidates
 
@@ -1035,10 +1021,7 @@ def borrow_videoqueue(printer_index=None):
 
 def stream_videoqueue(printer_index=None, maxsize=0, keep_streaming=None):
     ordered_names = [resolve_video_service_name(printer_index)]
-    ordered_names.extend(
-        name for name in _video_service_candidates(printer_index)
-        if name not in ordered_names
-    )
+    ordered_names.extend(name for name in _video_service_candidates(printer_index) if name not in ordered_names)
     last_error = None
     for name in ordered_names:
         try:
@@ -1323,15 +1306,17 @@ FILAMENT_SERVICE_TEMP_MAX_AGE_S = env_float("FILAMENT_SERVICE_TEMP_MAX_AGE_S", 1
 FILAMENT_SERVICE_MANUAL_SWAP_DEFAULT_TEMP_C = 180
 FILAMENT_SERVICE_MANUAL_SWAP_MIN_TEMP_C = 130
 FILAMENT_SWAP_CANCEL_JOIN_TIMEOUT_S = 2.0
-_FILAMENT_SWAP_RUNNING_PHASES = frozenset({
-    "homing",
-    "heating_unload",
-    "priming_unload",
-    "unloading",
-    "heating_load",
-    "loading",
-    "cooling_down",
-})
+_FILAMENT_SWAP_RUNNING_PHASES = frozenset(
+    {
+        "homing",
+        "heating_unload",
+        "priming_unload",
+        "unloading",
+        "heating_load",
+        "loading",
+        "cooling_down",
+    }
+)
 FILAMENT_SWAP_ADVANCED_CONFIG_NAME = "filament_swap_commands"
 FILAMENT_SWAP_ADVANCED_CONFIG_DEFAULT = {
     "version": 1,
@@ -1396,9 +1381,7 @@ def _hotend_all_metal_enabled(cfg, printer_index):
     printer_sn = _printer_sn(cfg, printer_index)
     if not printer_sn:
         return False
-    fs_config = merge_dict_defaults(
-        getattr(cfg, "filament_service", None), cli.model.default_filament_service_config()
-    )
+    fs_config = merge_dict_defaults(getattr(cfg, "filament_service", None), cli.model.default_filament_service_config())
     per_printer = fs_config.get("per_printer")
     if not isinstance(per_printer, dict):
         return False
@@ -1422,9 +1405,10 @@ def _hotend_nozzle_max_c(cfg=None, printer_index=None):
         if _hotend_all_metal_enabled(cfg, printer_index):
             return cli.model.HOTEND_ALL_METAL_NOZZLE_MAX_C
         printers = getattr(cfg, "printers", None) or []
-        if 0 <= printer_index < len(printers) and getattr(
-            printers[printer_index], "model", None
-        ) in cli.model.ALL_METAL_HOTEND_MODELS:
+        if (
+            0 <= printer_index < len(printers)
+            and getattr(printers[printer_index], "model", None) in cli.model.ALL_METAL_HOTEND_MODELS
+        ):
             return cli.model.HOTEND_ALL_METAL_NOZZLE_MAX_C
         return cli.model.HOTEND_STANDARD_NOZZLE_MAX_C
 
@@ -1729,12 +1713,14 @@ def _open_file_with_default_app(path):
 
 def _build_filament_move_gcode(delta_mm, feedrate_mm_min=FILAMENT_SERVICE_FEEDRATE_MM_MIN):
     extrusion = _format_extrusion_mm(delta_mm)
-    return "\n".join([
-        "M83",
-        f"G1 E{extrusion} F{int(feedrate_mm_min)}",
-        "M400",
-        "M82",
-    ])
+    return "\n".join(
+        [
+            "M83",
+            f"G1 E{extrusion} F{int(feedrate_mm_min)}",
+            "M400",
+            "M82",
+        ]
+    )
 
 
 def _build_filament_swap_z_lift_gcode(
@@ -2032,7 +2018,7 @@ def _send_filament_swap_home_all(mqtt, should_continue=None, pause_s=None):
     home_command = _format_filament_swap_command("home_all").strip()
     native_prefix = "native:"
     if home_command.lower().startswith(native_prefix):
-        axis = home_command[len(native_prefix):].strip().lower()
+        axis = home_command[len(native_prefix) :].strip().lower()
         axis = axis.removeprefix("home_") or "all"
         send_home = getattr(mqtt, "send_home", None)
         if callable(send_home):
@@ -2046,7 +2032,9 @@ def _send_filament_swap_home_all(mqtt, should_continue=None, pause_s=None):
     _wait_for_filament_swap_home(should_continue=should_continue, pause_s=pause_s)
 
 
-def _wait_for_filament_service_nozzle(mqtt, target_temp_c, should_continue=None, tolerance_c=FILAMENT_SERVICE_HEAT_TOLERANCE_C):
+def _wait_for_filament_service_nozzle(
+    mqtt, target_temp_c, should_continue=None, tolerance_c=FILAMENT_SERVICE_HEAT_TOLERANCE_C
+):
     deadline = time.monotonic() + FILAMENT_SERVICE_HEAT_TIMEOUT_S
     next_query = 0.0
     last_temp = mqtt.nozzle_temp
@@ -2145,10 +2133,7 @@ def _send_filament_service_nozzle_target(mqtt, target_temp_c, should_continue=No
             target_temp_c,
             should_continue=should_continue,
         )
-        if (
-            not can_observe_target
-            or _filament_service_nozzle_target_matches(last_target, target_temp_c)
-        ):
+        if not can_observe_target or _filament_service_nozzle_target_matches(last_target, target_temp_c):
             return last_target
         _wait_for_filament_swap_delay(0.75, should_continue=should_continue)
     return last_target
@@ -2160,7 +2145,9 @@ def _filament_service_manual_swap_temp(settings, printer_index=None, cfg=None):
         temp_c = int(raw_temp)
     except (TypeError, ValueError):
         temp_c = FILAMENT_SERVICE_MANUAL_SWAP_DEFAULT_TEMP_C
-    return max(FILAMENT_SERVICE_MANUAL_SWAP_MIN_TEMP_C, min(_hotend_nozzle_max_c(cfg, printer_index=printer_index), temp_c))
+    return max(
+        FILAMENT_SERVICE_MANUAL_SWAP_MIN_TEMP_C, min(_hotend_nozzle_max_c(cfg, printer_index=printer_index), temp_c)
+    )
 
 
 def _run_legacy_swap_unload(token):
@@ -2242,9 +2229,7 @@ def _run_legacy_swap_unload(token):
                 token,
                 printer_index=printer_index,
                 phase="homing",
-                message=(
-                    f"Homing all axes before filament swap. Waiting {home_pause_s:g}s before raising Z."
-                ),
+                message=(f"Homing all axes before filament swap. Waiting {home_pause_s:g}s before raising Z."),
                 home_pause_started_at=home_pause_started_at,
                 home_pause_until=home_pause_started_at + max(0.0, float(home_pause_s or 0.0)),
                 error=None,
@@ -2270,9 +2255,7 @@ def _run_legacy_swap_unload(token):
                 token,
                 printer_index=printer_index,
                 phase="homing",
-                message=(
-                    f"Raising Z {state.get('z_lift_mm', FILAMENT_SERVICE_SWAP_Z_LIFT_MM)} mm..."
-                ),
+                message=(f"Raising Z {state.get('z_lift_mm', FILAMENT_SERVICE_SWAP_Z_LIFT_MM)} mm..."),
                 home_pause_started_at=None,
                 home_pause_until=None,
                 error=None,
@@ -2310,10 +2293,7 @@ def _run_legacy_swap_unload(token):
                 token,
                 printer_index=printer_index,
                 phase="priming_unload",
-                message=(
-                    f"Extruding {prime_length_mm} mm before unloading "
-                    f"{state['unload_profile_name']}..."
-                ),
+                message=(f"Extruding {prime_length_mm} mm before unloading {state['unload_profile_name']}..."),
                 error=None,
             )
             mqtt.send_gcode(prime_gcode)
@@ -2423,10 +2403,7 @@ def _run_legacy_swap_load(token):
                 token,
                 printer_index=printer_index,
                 phase="loading",
-                message=(
-                    f"Loading / purging {state['load_profile_name']} "
-                    f"({load_length_mm} mm)..."
-                ),
+                message=(f"Loading / purging {state['load_profile_name']} ({load_length_mm} mm)..."),
                 error=None,
             )
             try:
@@ -2654,9 +2631,7 @@ def mqtt(sock):
             log.info("/ws/mqtt: new client connected, cancelling MQTT reconnect back-off")
             _mqtt_svc_ref.reset_reconnect_backoff()
     try:
-        for data in stream_mqtt(
-            printer_index, maxsize=MQTT_STREAM_QUEUE_MAX, keep_streaming=_ws_connected(sock)
-        ):
+        for data in stream_mqtt(printer_index, maxsize=MQTT_STREAM_QUEUE_MAX, keep_streaming=_ws_connected(sock)):
             log.debug(f"MQTT message: {data}")
             sock.send(json.dumps(data))
     except ConnectionClosed:
@@ -2680,7 +2655,9 @@ def video(sock):
     if not app.config["login"]:
         return
     printer_index = _requested_printer_index()
-    if not _printer_video_supported(printer_index=printer_index) or _printer_is_unsupported(printer_index=printer_index):
+    if not _printer_video_supported(printer_index=printer_index) or _printer_is_unsupported(
+        printer_index=printer_index
+    ):
         return
     if not _validate_ws_auth(sock):
         return
@@ -2691,9 +2668,7 @@ def video(sock):
 
     vq.viewer_connected()
     try:
-        for msg in stream_videoqueue(
-            printer_index, maxsize=VIDEO_STREAM_QUEUE_MAX, keep_streaming=_ws_connected(sock)
-        ):
+        for msg in stream_videoqueue(printer_index, maxsize=VIDEO_STREAM_QUEUE_MAX, keep_streaming=_ws_connected(sock)):
             payload = getattr(msg, "data", None)
             if not payload:
                 continue
@@ -2795,7 +2770,7 @@ def _pppp_probe_interval(fail_count: int) -> float:
     if fail_count <= 2:
         return 15.0
     extra_doublings = max(0, (fail_count - 3) // 10)
-    return min(60.0 * (2 ** extra_doublings), 300.0)
+    return min(60.0 * (2**extra_doublings), 300.0)
 
 
 @sock.route("/ws/pppp-state")
@@ -2833,7 +2808,7 @@ def pppp_state(sock):
     last_source = None
     last_keepalive = 0.0
     pppp_was_connected = False  # True once we see "connected"; resets on dormant
-    mqtt_was_stale = False      # tracks previous stale state to detect recovery
+    mqtt_was_stale = False  # tracks previous stale state to detect recovery
 
     # Scheduling constants
     PROBE_SUCCESS_FRESH_SEC = 5.0  # only trust cached probe success briefly
@@ -2902,20 +2877,19 @@ def pppp_state(sock):
 
                 # A stale successful probe should only stop cached-green badges; it should not
                 # cause another passive probe by itself or the UI loops while video is off.
-                should_probe = (
-                    (
-                        mqtt_stale
-                        or mqtt_recovered
-                        or probe_result is False
-                        or pppp_went_dormant
-                    )
-                    and (mono_now - last_probe_time) > next_interval
-                )
+                should_probe = (mqtt_stale or mqtt_recovered or probe_result is False or pppp_went_dormant) and (
+                    mono_now - last_probe_time
+                ) > next_interval
                 if should_probe:
-                    reason = ("PPPP service stopped" if pppp_went_dormant
-                              else "MQTT recovered" if mqtt_recovered
-                              else "MQTT stale" if mqtt_stale
-                              else "retry after fail")
+                    reason = (
+                        "PPPP service stopped"
+                        if pppp_went_dormant
+                        else "MQTT recovered"
+                        if mqtt_recovered
+                        else "MQTT stale"
+                        if mqtt_stale
+                        else "retry after fail"
+                    )
                     _maybe_start_pppp_probe(reason, printer_index=printer_index)
 
                 if probe_success_fresh:
@@ -3137,13 +3111,15 @@ def app_root():
             upload_rate_config = getattr(cfg, "upload_rate_mbps", None)
             country = cfg.account.country if cfg.account else ""
             for i, p in enumerate(printers):
-                printers_list.append({
-                    "index": i,
-                    "name": p.name,
-                    "sn": p.sn,
-                    "model": p.model,
-                    "supported": p.model not in UNSUPPORTED_PRINTERS,
-                })
+                printers_list.append(
+                    {
+                        "index": i,
+                        "name": p.name,
+                        "sn": p.sn,
+                        "model": p.model,
+                        "supported": p.model not in UNSUPPORTED_PRINTERS,
+                    }
+                )
         else:
             anker_config = "No printers found, please load your login config..."
             config_existing_email = ""
@@ -3153,11 +3129,12 @@ def app_root():
             upload_rate_source = None
             country = ""
 
-        active_camera = _resolve_camera_settings(cfg, printer_index=active_printer_index) if cfg else _resolve_camera_settings(None)
+        active_camera = (
+            _resolve_camera_settings(cfg, printer_index=active_printer_index) if cfg else _resolve_camera_settings(None)
+        )
         printer_video_supported = bool(app.config.get("video_supported", False) and printer is not None)
         show_camera_ffmpeg_warning = bool(
-            printer_video_supported
-            or (active_camera.get("external") or {}).get("configured")
+            printer_video_supported or (active_camera.get("external") or {}).get("configured")
         )
 
         request_host, request_port = _split_request_host(request.host)
@@ -3214,19 +3191,23 @@ def app_api_printers():
         printers = []
         if cfg:
             for i, p in enumerate(cfg.printers):
-                printers.append({
-                    "index": i,
-                    "name": p.name,
-                    "sn": p.sn,
-                    "model": p.model,
-                    "ip_addr": p.ip_addr,
-                    "supported": p.model not in UNSUPPORTED_PRINTERS,
-                })
-        return jsonify({
-            "printers": printers,
-            "active_index": app.config["printer_index"],
-            "locked": app.config.get("printer_index_locked", False),
-        })
+                printers.append(
+                    {
+                        "index": i,
+                        "name": p.name,
+                        "sn": p.sn,
+                        "model": p.model,
+                        "ip_addr": p.ip_addr,
+                        "supported": p.model not in UNSUPPORTED_PRINTERS,
+                    }
+                )
+        return jsonify(
+            {
+                "printers": printers,
+                "active_index": app.config["printer_index"],
+                "locked": app.config.get("printer_index_locked", False),
+            }
+        )
 
 
 @app.post("/api/printers/lan-search")
@@ -3241,9 +3222,11 @@ def app_api_printers_lan_search():
 
     discovered = cli.pppp.lan_search(config, timeout=1.0, dumpfile=app.config.get("pppp_dump"))
     if not discovered:
-        return jsonify({
-            "error": "No printers responded within timeout. Are you connected to the same network as the printer?",
-        }), 404
+        return jsonify(
+            {
+                "error": "No printers responded within timeout. Are you connected to the same network as the printer?",
+            }
+        ), 404
 
     active_result = None
     if active_printer:
@@ -3252,17 +3235,19 @@ def app_api_printers_lan_search():
                 active_result = result
                 break
 
-    return jsonify({
-        "status": "ok",
-        "discovered": discovered,
-        "saved_count": sum(1 for item in discovered if item["persisted"]),
-        "active_printer": {
-            "name": getattr(active_printer, "name", None),
-            "duid": getattr(active_printer, "p2p_duid", None),
-            "ip_addr": active_result["ip_addr"] if active_result else getattr(active_printer, "ip_addr", ""),
-            "updated": bool(active_result),
-        },
-    })
+    return jsonify(
+        {
+            "status": "ok",
+            "discovered": discovered,
+            "saved_count": sum(1 for item in discovered if item["persisted"]),
+            "active_printer": {
+                "name": getattr(active_printer, "name", None),
+                "duid": getattr(active_printer, "p2p_duid", None),
+                "ip_addr": active_result["ip_addr"] if active_result else getattr(active_printer, "ip_addr", ""),
+                "updated": bool(active_result),
+            },
+        }
+    )
 
 
 @app.post("/api/printers/active")
@@ -3286,9 +3271,7 @@ def app_api_set_active_printer():
 
             # Block switching to an unsupported device (e.g. eufyMake E1 UV printer)
             if cfg.printers[new_index].model in UNSUPPORTED_PRINTERS:
-                return jsonify({
-                    "error": f"Device {cfg.printers[new_index].model} is not supported by ankerctl"
-                }), 403
+                return jsonify({"error": f"Device {cfg.printers[new_index].model} is not supported by ankerctl"}), 403
 
             printer = cfg.printers[new_index]
             video_supported = printer.model not in PRINTERS_WITHOUT_CAMERA
@@ -3308,9 +3291,7 @@ def app_api_set_active_printer():
             cfg.active_printer_index = new_index
 
         rich_service_manager = (
-            hasattr(app.svc, "svcs")
-            and hasattr(app.svc, "register")
-            and hasattr(app.svc, "unregister")
+            hasattr(app.svc, "svcs") and hasattr(app.svc, "register") and hasattr(app.svc, "unregister")
         )
         if rich_service_manager:
             # Per-printer video/PPPP services stay attached to their own printer so
@@ -3390,9 +3371,11 @@ def app_api_ankerctl_config_upload():
     # body of up to MAX_CONTENT_LENGTH into a temporary file first (SEC-06).
     limit = web.config.MAX_LOGIN_FILE_BYTES + 64 * 1024  # file plus multipart framing
     if request.content_length is None or request.content_length > limit:
-        return {"error": f"Login file is too large (must be under {web.config.MAX_LOGIN_FILE_BYTES // (1024 * 1024)}MB)"}, 413
+        return {
+            "error": f"Login file is too large (must be under {web.config.MAX_LOGIN_FILE_BYTES // (1024 * 1024)}MB)"
+        }, 413
     if "login_file" not in request.files:
-        return web.util.flash_redirect(url_for('app_root'), "No file found", "danger")
+        return web.util.flash_redirect(url_for("app_root"), "No file found", "danger")
     file = request.files["login_file"]
 
     try:
@@ -3402,10 +3385,12 @@ def app_api_ankerctl_config_upload():
         return web.util.flash_redirect(_reload_url())
     except web.config.ConfigImportError as err:
         log.exception(f"Config import failed: {err}")
-        return web.util.flash_redirect(url_for('app_root'), f"Config import failed: {err}", "danger")
+        return web.util.flash_redirect(url_for("app_root"), f"Config import failed: {err}", "danger")
     except Exception as err:
         log.exception(f"Config import failed: {err}")
-        return web.util.flash_redirect(url_for('app_root'), "An unexpected error occurred. Check server logs for details.", "danger")
+        return web.util.flash_redirect(
+            url_for("app_root"), "An unexpected error occurred. Check server logs for details.", "danger"
+        )
 
 
 @app.post("/api/ankerctl/config/import-slicer")
@@ -3416,7 +3401,7 @@ def app_api_ankerctl_config_import_slicer():
     login_path = web.platform.autodetect_login_path()
     if not login_path:
         return web.util.flash_redirect(
-            url_for('app_root'),
+            url_for("app_root"),
             "Could not auto-detect the slicer cache. Make sure eufyMake Studio is open and signed in, then try again.",
             "danger",
         )
@@ -3430,14 +3415,14 @@ def app_api_ankerctl_config_import_slicer():
     except web.config.ConfigImportError as err:
         log.exception(f"Slicer cache import failed: {err}")
         return web.util.flash_redirect(
-            url_for('app_root'),
+            url_for("app_root"),
             f"Slicer cache import failed: {err}",
             "danger",
         )
     except Exception as err:
         log.exception(f"Slicer cache import failed: {err}")
         return web.util.flash_redirect(
-            url_for('app_root'),
+            url_for("app_root"),
             "An unexpected error occurred while importing from the slicer cache. Check server logs for details.",
             "danger",
         )
@@ -3460,10 +3445,10 @@ def app_api_ankerctl_config_login():
     try:
         web.config.config_login(
             login_email,
-            form_data['login_password'],
+            form_data["login_password"],
             login_country,
-            form_data.get('login_captcha_id', ''),
-            form_data.get('login_captcha_text', ''),
+            form_data.get("login_captcha_id", ""),
+            form_data.get("login_captcha_text", ""),
             app.config["config"],
         )
         _mint_session_for_browser()
@@ -3513,7 +3498,7 @@ def app_api_ankerctl_server_reload():
     with config.open() as cfg:
         app.config["login"] = bool(cfg)
         if not cfg:
-            return web.util.flash_redirect(url_for('app_root'), "No printers found in config", "warning")
+            return web.util.flash_redirect(url_for("app_root"), "No printers found in config", "warning")
         pending_flash = session.pop("post_reload_flash", None)
         if "_flashes" in session:
             session["_flashes"].clear()
@@ -3545,15 +3530,15 @@ def app_api_ankerctl_server_reload():
             app.svc.restart_all(await_ready=False)
         except Exception as err:
             log.exception(err)
-            return web.util.flash_redirect(url_for('app_root'), f"Ankerctl could not be reloaded: {err}", "danger")
+            return web.util.flash_redirect(url_for("app_root"), f"Ankerctl could not be reloaded: {err}", "danger")
 
         if pending_flash and pending_flash.get("message"):
             return web.util.flash_redirect(
-                url_for('app_root'),
+                url_for("app_root"),
                 pending_flash["message"],
                 pending_flash.get("category", "success"),
             )
-        return web.util.flash_redirect(url_for('app_root'), "Ankerctl reloaded successfully", "success")
+        return web.util.flash_redirect(url_for("app_root"), "Ankerctl reloaded successfully", "success")
 
 
 @app.post("/api/files/local")
@@ -3564,7 +3549,7 @@ def app_api_files_local():
     Returns:
         A dictionary containing file details
     """
-    user_name = request.headers.get("User-Agent", "ankerctl").split(url_for('app_root'))[0]
+    user_name = request.headers.get("User-Agent", "ankerctl").split(url_for("app_root"))[0]
 
     try:
         no_act = not cli.util.parse_http_bool(request.form.get("print", "false"))
@@ -3601,16 +3586,18 @@ def app_api_files_local():
 
     with app.svc.borrow("filetransfer") as ft:
         try:
-            ft.send_file(fd, user_name, rate_limit_mbps=rate_limit_mbps, start_print=not no_act, printer_index=printer_index)
+            ft.send_file(
+                fd, user_name, rate_limit_mbps=rate_limit_mbps, start_print=not no_act, printer_index=printer_index
+            )
         except ConnectionError as E:
             log.error(f"Connection error: {E}")
             # This message will be shown in i.e. PrusaSlicer, so attempt to
             # provide a readable explanation.
             cli.util.http_abort(
                 503,
-                "Cannot connect to printer!\n" \
-                "\n" \
-                "Please verify that printer is online, and on the same network as ankerctl."
+                "Cannot connect to printer!\n"
+                "\n"
+                "Please verify that printer is online, and on the same network as ankerctl.",
             )
 
     return {
@@ -3826,13 +3813,16 @@ def app_api_notifications_test():
 
     # Use explicit settings for snapshot generation test
     from web.notifications import AppriseNotifier
+
     notifier = AppriseNotifier(config, settings=apprise_config)
     attachments, cleanup = notifier.build_attachments()
 
     try:
         client = AppriseClient(apprise_config)
         # Manually send via _post to bypass event checks for testing
-        ok, message = client._post("Ankerctl Test", "Test notification sent from ankerctl settings page.", attachments=attachments)
+        ok, message = client._post(
+            "Ankerctl Test", "Test notification sent from ankerctl settings page.", attachments=attachments
+        )
     finally:
         notifier.cleanup_attachments(cleanup)
     if ok:
@@ -3973,8 +3963,7 @@ def app_api_settings_mqtt():
         if not cfg:
             return {"error": "No printers configured"}, 400
         ha_config = cli.model.merge_dict_defaults(
-            getattr(cfg, "home_assistant", {}),
-            cli.model.default_home_assistant_config()
+            getattr(cfg, "home_assistant", {}), cli.model.default_home_assistant_config()
         )
     return {"home_assistant": _mask_secrets(ha_config, _HA_SECRET_FIELDS)}
 
@@ -4003,10 +3992,9 @@ def app_api_settings_mqtt_update():
     with config.modify() as cfg:
         if not cfg:
             return {"error": "No printers configured"}, 400
-        
+
         current = cli.model.merge_dict_defaults(
-            getattr(cfg, "home_assistant", {}),
-            cli.model.default_home_assistant_config()
+            getattr(cfg, "home_assistant", {}), cli.model.default_home_assistant_config()
         )
         new_config = _deep_update(current, ha_payload)
         cfg.home_assistant = new_config
@@ -4116,8 +4104,10 @@ def app_api_settings_filament_service_advanced_open():
     # Launching a desktop program on the server is only meaningful for someone sitting at it:
     # refuse proxied or remote requests (SEC-11). They can edit the returned config instead.
     if request.remote_addr not in ("127.0.0.1", "::1") or request.headers.get("X-Forwarded-For"):
-        return {"error": "Opening files on the server is only available from the server itself; "
-                         "edit filament_swap_commands.json in the ankerctl config directory."}, 403
+        return {
+            "error": "Opening files on the server is only available from the server itself; "
+            "edit filament_swap_commands.json in the ankerctl config directory."
+        }, 403
     config_data, path, created = _ensure_filament_swap_advanced_config()
     if path is None:
         return {"error": "No local config path is available for advanced filament swap commands"}, 500
@@ -4226,11 +4216,7 @@ def app_api_printer_control():
         return {"error": "Invalid control value"}, 400
 
     with borrow_mqtt(printer_index) as mqtt:
-        if value == 0 and not (
-            mqtt.is_printing
-            or mqtt.has_pending_print_start
-            or mqtt.is_preparing_print
-        ):
+        if value == 0 and not (mqtt.is_printing or mqtt.has_pending_print_start or mqtt.is_preparing_print):
             return {"error": "No active print to restart"}, 409
         mqtt.send_print_control(value)
 
@@ -4373,9 +4359,7 @@ def _read_bed_leveling_grid(printer_index=None):
         _disconnect_mqtt_client(client)
 
     # Combine all resData fields into one text block for parsing
-    combined = "\n".join(
-        msg.get("resData", "") for msg in msgs if isinstance(msg, dict)
-    )
+    combined = "\n".join(msg.get("resData", "") for msg in msgs if isinstance(msg, dict))
 
     # Parse lines like: " BL-Grid-0 -0.767 -0.642 ..."
     bl_pattern = re.compile(r"BL-Grid-\d+\s+([-\d.\s]+)")
@@ -4411,6 +4395,7 @@ def _read_bed_leveling_grid(printer_index=None):
         bed_dir = os.path.join(_log_dir, "bed_leveling")
         try:
             from datetime import datetime
+
             os.makedirs(bed_dir, exist_ok=True)
             ts = datetime.now().strftime("%Y%m%d_%H%M%S")
             bed_path = os.path.join(bed_dir, f"{ts}_p{printer_index}.bed")
@@ -4476,7 +4461,9 @@ def _disconnect_mqtt_client(client):
         log.debug(f"MQTT client disconnect failed: {exc}")
 
 
-def _probe_printer_storage_files(source="onboard", source_value=None, timeout=5.0, collect_window=1.0, printer_index=None):
+def _probe_printer_storage_files(
+    source="onboard", source_value=None, timeout=5.0, collect_window=1.0, printer_index=None
+):
     config = app.config.get("config")
     if not config:
         return None, ({"error": "No configuration loaded"}, 503)
@@ -4687,9 +4674,7 @@ def _read_printer_report(name, printer_index=None, client=None):
 def _extract_report_commands(*texts):
     import re
 
-    pattern = re.compile(
-        r"(M(?:92|145|201|203|204|205|206|218|290|301|420|425|665|851|907)\b[^\r\n+]*)"
-    )
+    pattern = re.compile(r"(M(?:92|145|201|203|204|205|206|218|290|301|420|425|665|851|907)\b[^\r\n+]*)")
 
     commands = {}
     for text in texts:
@@ -4703,11 +4688,7 @@ def _extract_report_commands(*texts):
 
 
 def _build_command_group(commands, keys):
-    return [
-        {"command": key, "value": commands[key]}
-        for key in keys
-        if key in commands
-    ]
+    return [{"command": key, "value": commands[key]} for key in keys if key in commands]
 
 
 def _read_printer_settings_summary(printer_index=None):
@@ -4729,9 +4710,7 @@ def _read_printer_settings_summary(printer_index=None):
     config = app.config.get("config")
     if config:
         try:
-            shared_client = cli_mqtt.mqtt_open(
-                config, printer_index, app.config.get("insecure", False)
-            )
+            shared_client = cli_mqtt.mqtt_open(config, printer_index, app.config.get("insecure", False))
         except Exception:
             shared_client = None
 
@@ -4739,9 +4718,7 @@ def _read_printer_settings_summary(printer_index=None):
     try:
         for name in ("settings", "probe_offset", "babystep"):
             try:
-                reports[name] = _read_printer_report(
-                    name, printer_index=printer_index, client=shared_client
-                )
+                reports[name] = _read_printer_report(name, printer_index=printer_index, client=shared_client)
             except Exception as exc:
                 reports[name] = {"name": name, "error": str(exc)}
     finally:
@@ -4756,34 +4733,39 @@ def _read_printer_settings_summary(printer_index=None):
 
     highlights = []
     if live_z_offset.get("available"):
-        highlights.append({
-            "label": "Live Z-Offset",
-            "command": "MQTT 1021",
-            "value": f"{live_z_offset['mm']:.2f} mm",
-        })
+        highlights.append(
+            {
+                "label": "Live Z-Offset",
+                "command": "MQTT 1021",
+                "value": f"{live_z_offset['mm']:.2f} mm",
+            }
+        )
     if "M851" in commands:
-        highlights.append({
-            "label": "Stored Probe Offset",
-            "command": "M851",
-            "value": commands["M851"],
-        })
+        highlights.append(
+            {
+                "label": "Stored Probe Offset",
+                "command": "M851",
+                "value": commands["M851"],
+            }
+        )
     if "M420" in commands:
-        highlights.append({
-            "label": "Bed Leveling",
-            "command": "M420",
-            "value": commands["M420"],
-        })
+        highlights.append(
+            {
+                "label": "Bed Leveling",
+                "command": "M420",
+                "value": commands["M420"],
+            }
+        )
     if "M301" in commands:
-        highlights.append({
-            "label": "Hotend PID",
-            "command": "M301",
-            "value": commands["M301"],
-        })
+        highlights.append(
+            {
+                "label": "Hotend PID",
+                "command": "M301",
+                "value": commands["M301"],
+            }
+        )
 
-    groups = {
-        name: _build_command_group(commands, keys)
-        for name, keys in _SUMMARY_COMMAND_GROUPS.items()
-    }
+    groups = {name: _build_command_group(commands, keys) for name, keys in _SUMMARY_COMMAND_GROUPS.items()}
 
     return {
         "status": "ok",
@@ -4881,6 +4863,7 @@ def app_api_printer_bed_leveling_last():
     """Return the most recently saved bed leveling grid for the requested printer."""
     import glob
     import re
+
     if not _log_dir:
         return {"error": "No log directory configured (set ANKERCTL_LOG_DIR)"}, 404
     printer_index = _requested_printer_index()
@@ -4890,10 +4873,7 @@ def app_api_printer_bed_leveling_last():
         # Legacy files predate per-printer tracking (no _pN suffix); keep them
         # visible as a fallback so pre-fix installs don't lose saved data.
         suffixed = re.compile(r"_p\d+\.bed$")
-        files = sorted(
-            f for f in glob.glob(os.path.join(bed_dir, "*.bed"))
-            if not suffixed.search(f)
-        )
+        files = sorted(f for f in glob.glob(os.path.join(bed_dir, "*.bed")) if not suffixed.search(f))
     if not files:
         return {"error": "No saved bed leveling data found"}, 404
     with open(files[-1]) as f:
@@ -4933,7 +4913,9 @@ def _validate_selected_printer_camera(camera_settings, *, stream_state=True):
     return None
 
 
-def _capture_selected_camera_snapshot_temp(camera_settings, *, scale=None, for_timelapse=False, require_active_stream=True):
+def _capture_selected_camera_snapshot_temp(
+    camera_settings, *, scale=None, for_timelapse=False, require_active_stream=True
+):
     camera_error = _validate_selected_printer_camera(camera_settings, stream_state=False)
     if camera_error is not None:
         raise ValueError(camera_error)
@@ -5061,10 +5043,7 @@ def app_api_camera_stream():
         def generate():
             yield b"\r\n"  # flush response headers before blocking on prewarm
             prewarm_vq = _prewarm_video_service(printer_index)
-            video_url = (
-                f"http://{flask_host}:{flask_port}/video"
-                f"?for_timelapse=1&printer_index={printer_index}"
-            )
+            video_url = f"http://{flask_host}:{flask_port}/video?for_timelapse=1&printer_index={printer_index}"
             extra_headers = _internal_video_header()
             try:
                 proc = web.camera.open_printer_mjpeg_stream(
@@ -5081,8 +5060,7 @@ def app_api_camera_stream():
                             b"--frame\r\n"
                             b"Content-Type: image/jpeg\r\n"
                             b"Cache-Control: no-store\r\n"
-                            b"Content-Length: " + str(len(frame)).encode("ascii") + b"\r\n\r\n"
-                            + frame + b"\r\n"
+                            b"Content-Length: " + str(len(frame)).encode("ascii") + b"\r\n\r\n" + frame + b"\r\n"
                         )
                 finally:
                     web.camera.stop_external_mjpeg_stream(proc)
@@ -5126,8 +5104,7 @@ def app_api_camera_stream():
                         b"--frame\r\n"
                         b"Content-Type: image/jpeg\r\n"
                         b"Cache-Control: no-store\r\n"
-                        b"Content-Length: " + str(len(frame)).encode("ascii") + b"\r\n\r\n"
-                        + frame + b"\r\n"
+                        b"Content-Length: " + str(len(frame)).encode("ascii") + b"\r\n\r\n" + frame + b"\r\n"
                     )
             finally:
                 stop_stream()
@@ -5175,7 +5152,9 @@ def app_api_snapshot():
     except web.camera.CameraCaptureError as exc:
         return _internal_error(exc, "Snapshot failed")
     except subprocess.TimeoutExpired:
-        return {"error": "Snapshot timed out waiting for a camera frame. Wait for the camera to respond and try again."}, 504
+        return {
+            "error": "Snapshot timed out waiting for a camera frame. Wait for the camera to respond and try again."
+        }, 504
     except RuntimeError as exc:
         return _internal_error(exc)
     except OSError as err:
@@ -5213,6 +5192,7 @@ def app_api_snapshot():
                 log.warning(f"Manual snapshot archive save failed: {err}")
 
     return send_file(temp_path, mimetype="image/jpeg", as_attachment=False)
+
 
 @app.get("/api/history")
 def app_api_history():
@@ -5256,9 +5236,7 @@ def app_api_history():
     with borrow_mqtt(printer_index) as mqtt:
         if not mqtt:
             return {"entries": [], "total": 0}
-        entries = mqtt.history.get_history(
-            limit=limit, offset=offset, printer_index=history_filter
-        )
+        entries = mqtt.history.get_history(limit=limit, offset=offset, printer_index=history_filter)
         total = mqtt.history.get_count(printer_index=history_filter)
     serialized_entries = []
     for entry in entries:
@@ -5373,7 +5351,7 @@ def app_api_history_thumbnail(entry_id):
 
 @app.post("/api/history/<int:entry_id>/reprint")
 def app_api_history_reprint(entry_id):
-    user_name = request.headers.get("User-Agent", "ankerctl").split(url_for('app_root'))[0]
+    user_name = request.headers.get("User-Agent", "ankerctl").split(url_for("app_root"))[0]
     printer_index = _requested_printer_index()
 
     with borrow_mqtt(printer_index) as mqtt:
@@ -5475,11 +5453,15 @@ def app_api_filaments_apply(profile_id):
     profile = app.filaments.get(profile_id)
     if profile is None:
         return {"error": "Profile not found"}, 404
-    nozzle = profile.get("nozzle_temp_first_layer") or profile.get("nozzle_temp_other_layer") or profile.get("nozzle_temp", 0)
-    bed    = profile.get("bed_temp_first_layer") or profile.get("bed_temp_other_layer") or profile.get("bed_temp", 0)
+    nozzle = (
+        profile.get("nozzle_temp_first_layer")
+        or profile.get("nozzle_temp_other_layer")
+        or profile.get("nozzle_temp", 0)
+    )
+    bed = profile.get("bed_temp_first_layer") or profile.get("bed_temp_other_layer") or profile.get("bed_temp", 0)
     try:
         nozzle = max(0, min(int(nozzle), _hotend_nozzle_max_c(printer_index=printer_index)))
-        bed    = max(0, min(int(bed), cli.model.HOTEND_BED_MAX_C))
+        bed = max(0, min(int(bed), cli.model.HOTEND_BED_MAX_C))
     except (TypeError, ValueError):
         return {"error": "Invalid temperature values in filament profile"}, 422
     gcode = f"M104 S{nozzle}\nM140 S{bed}"
@@ -5786,10 +5768,7 @@ def app_api_filament_service_swap_confirm():
         completed_swap = _filament_swap_state_clear(swap_state["token"], printer_index=printer_index)
         return {
             "status": "ok",
-            "message": (
-                "Manual swap marked complete. If needed, use Quick Extrude to prime "
-                "the new filament."
-            ),
+            "message": ("Manual swap marked complete. If needed, use Quick Extrude to prime the new filament."),
             "completed_swap": completed_swap,
             "pending": False,
             "swap": None,
@@ -5800,8 +5779,7 @@ def app_api_filament_service_swap_confirm():
         printer_index=printer_index,
         phase="heating_load",
         message=(
-            f"Heating for automatic load / purge of {swap_state['load_profile_name']} "
-            f"at {swap_state['load_temp_c']}°C."
+            f"Heating for automatic load / purge of {swap_state['load_profile_name']} at {swap_state['load_temp_c']}°C."
         ),
         error=None,
     )
@@ -5980,6 +5958,7 @@ def app_api_timelapse_current_stop():
 def app_api_timelapse_download(filename):
     """Download a timelapse video."""
     from flask import send_file
+
     if "/" in filename or "\\" in filename or ".." in filename:
         return jsonify({"error": "invalid filename"}), 400
     printer_index = _requested_printer_index()
@@ -6020,8 +5999,12 @@ def app_api_timelapse_snapshot_download(collection_id, filename):
     from flask import send_file
 
     if (
-        "/" in collection_id or "\\" in collection_id or ".." in collection_id
-        or "/" in filename or "\\" in filename or ".." in filename
+        "/" in collection_id
+        or "\\" in collection_id
+        or ".." in collection_id
+        or "/" in filename
+        or "\\" in filename
+        or ".." in filename
     ):
         return jsonify({"error": "invalid filename"}), 400
 
@@ -6070,8 +6053,12 @@ def app_api_timelapse_snapshot_collection_delete(collection_id):
 def app_api_timelapse_snapshot_delete(collection_id, filename):
     """Delete an archived timelapse snapshot JPG."""
     if (
-        "/" in collection_id or "\\" in collection_id or ".." in collection_id
-        or "/" in filename or "\\" in filename or ".." in filename
+        "/" in collection_id
+        or "\\" in collection_id
+        or ".." in collection_id
+        or "/" in filename
+        or "\\" in filename
+        or ".." in filename
     ):
         return jsonify({"error": "invalid filename"}), 400
 
@@ -6116,7 +6103,9 @@ def register_services(app):
         if app.svc.refs.get(name, 0) > 0:
             # Active WebSocket handlers are still holding references. Stopping the service
             # now would close the MQTT connection under them. Skip and retry on next reload.
-            log.warning(f"Skipping stop of MQTT service {name!r}: {app.svc.refs[name]} active reference(s); will retry on next reload")
+            log.warning(
+                f"Skipping stop of MQTT service {name!r}: {app.svc.refs[name]} active reference(s); will retry on next reload"
+            )
             continue
         svc.stop()
         try:
@@ -6233,7 +6222,7 @@ def webserver(config, printer_index, host, port, insecure=False, **kwargs):
                 printer_index = saved
 
         if cfg and printer_index >= len(cfg.printers):
-            log.critical(f"Printer number {printer_index} out of range, max printer number is {len(cfg.printers)-1} ")
+            log.critical(f"Printer number {printer_index} out of range, max printer number is {len(cfg.printers) - 1} ")
         video_supported = False
         active_model = None
         if cfg and printer_index < len(cfg.printers):
@@ -6249,10 +6238,9 @@ def webserver(config, printer_index, host, port, insecure=False, **kwargs):
         app.config["video_supported"] = video_supported
         app.config["unsupported_device"] = unsupported
         app.config.update(kwargs)
-        has_supported_printer = any(
-            printer.model not in UNSUPPORTED_PRINTERS
-            for printer in getattr(cfg, "printers", [])
-        ) if cfg else False
+        has_supported_printer = (
+            any(printer.model not in UNSUPPORTED_PRINTERS for printer in getattr(cfg, "printers", [])) if cfg else False
+        )
         if cfg and has_supported_printer:
             register_services(app)
         if cfg and unsupported:
@@ -6270,6 +6258,7 @@ def webserver(config, printer_index, host, port, insecure=False, **kwargs):
 
 
 if os.getenv("ANKERCTL_DEV_MODE", "false").lower() == "true":
+
     @app.get("/api/debug/state")
     def app_api_debug_state():
         printer_index = _requested_printer_index()
@@ -6297,7 +6286,11 @@ if os.getenv("ANKERCTL_DEV_MODE", "false").lower() == "true":
         event_payload = payload.get("payload") or {}
         printer_index = _requested_printer_index()
         mqtt_svc = get_mqtt_service(printer_index)
-        if event_type in ("start", "finish", "fail") and mqtt_svc is not None and getattr(mqtt_svc, "is_printing", False):
+        if (
+            event_type in ("start", "finish", "fail")
+            and mqtt_svc is not None
+            and getattr(mqtt_svc, "is_printing", False)
+        ):
             return {"error": "Cannot simulate print lifecycle events while a real print is in progress"}, 409
         with borrow_mqtt(printer_index) as mqtt:
             if not mqtt:
@@ -6308,6 +6301,7 @@ if os.getenv("ANKERCTL_DEV_MODE", "false").lower() == "true":
     @app.get("/api/debug/logs")
     def app_api_debug_logs_list():
         import glob
+
         if not _log_dir:
             return {"files": [], "warning": "No log directory configured (set ANKERCTL_LOG_DIR)"}
         files = glob.glob(os.path.join(_log_dir, "*.log"))
@@ -6316,6 +6310,7 @@ if os.getenv("ANKERCTL_DEV_MODE", "false").lower() == "true":
     @app.get("/api/debug/logs/<filename>")
     def app_api_debug_logs_content(filename):
         import collections
+
         if not _log_dir:
             return {"error": "No log directory configured (set ANKERCTL_LOG_DIR)"}, 404
         # basic path traversal protection
@@ -6366,6 +6361,7 @@ if os.getenv("ANKERCTL_DEV_MODE", "false").lower() == "true":
             return {"error": f"Test not supported for service '{name}'"}, 400
 
         import web.service.pppp as pppp_svc
+
         config = app.config["config"]
         idx = app.config["printer_index"]
         if name.startswith(PPPP_SERVICE_PREFIX):
@@ -6414,23 +6410,26 @@ if os.getenv("ANKERCTL_DEV_MODE", "false").lower() == "true":
 @app.after_request
 def add_security_headers(response):
     """Add security-relevant HTTP headers to every response."""
-    response.headers['X-Content-Type-Options'] = 'nosniff'
-    response.headers['X-Frame-Options'] = 'SAMEORIGIN'
-    response.headers['Referrer-Policy'] = 'strict-origin-when-cross-origin'
-    response.headers['Server'] = 'ankerctl'
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "SAMEORIGIN"
+    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    response.headers["Server"] = "ankerctl"
     # setdefault: responses with a stricter policy of their own (the sandboxed preview proxy) keep it.
-    response.headers.setdefault('Content-Security-Policy', (
-        "default-src 'self'; "
-        "script-src 'self'; "
-        "object-src 'none'; "
-        "base-uri 'self'; "
-        "frame-ancestors 'self'; "
-        "form-action 'self'; "
-        "style-src 'self' 'unsafe-inline'; "
-        "img-src 'self' data: blob:; "
-        "connect-src 'self' ws: wss:; "
-        "media-src 'self' blob:;"
-    ))
+    response.headers.setdefault(
+        "Content-Security-Policy",
+        (
+            "default-src 'self'; "
+            "script-src 'self'; "
+            "object-src 'none'; "
+            "base-uri 'self'; "
+            "frame-ancestors 'self'; "
+            "form-action 'self'; "
+            "style-src 'self' 'unsafe-inline'; "
+            "img-src 'self' data: blob:; "
+            "connect-src 'self' ws: wss:; "
+            "media-src 'self' blob:;"
+        ),
+    )
     return response
 
 
@@ -6654,9 +6653,7 @@ def _check_request_host():
     if app.config.get("api_key") or web.hosts.is_trusted_host(request.host):
         return None
     log.warning("Refused request for unknown host name %r", request.host)
-    return jsonify({
-        "error": "Unknown host name. Set an API key or list the name in ANKERCTL_ALLOWED_HOSTS."
-    }), 403
+    return jsonify({"error": "Unknown host name. Set an API key or list the name in ANKERCTL_ALLOWED_HOSTS."}), 403
 
 
 @app.before_request
@@ -6730,6 +6727,7 @@ def _check_api_key():
             return None
         _mark_session_authenticated()
         from flask import redirect
+
         params = {key: values for key, values in request.args.lists() if key != "apikey"}
         clean_url = _safe_same_site_redirect_target(request.path, params)
         return redirect(clean_url)

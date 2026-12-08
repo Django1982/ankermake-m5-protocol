@@ -28,6 +28,7 @@ def _allowed_local_attachment(path):
         return False
     return inside and os.path.isfile(real)
 
+
 DEFAULT_TIMEOUT = 10
 
 _BOOL_TRUE = {"1", "true", "yes", "on", "y", "t"}
@@ -35,7 +36,6 @@ _BOOL_FALSE = {"0", "false", "no", "off", "n", "f"}
 
 
 class SafeDict(dict):
-
     def __missing__(self, key):
         return "{" + key + "}"
 
@@ -110,7 +110,6 @@ def _attachment_name_from_url(url):
 
 
 class AppriseClient:
-
     def __init__(self, config=None, env=None, timeout=DEFAULT_TIMEOUT):
         self._raw_config = config if config is not None else {}
         self._env = env if env is not None else os.environ
@@ -191,9 +190,7 @@ class AppriseClient:
         data = payload if isinstance(payload, dict) else {}
         # Plain {name} substitution only (SEC-14): str.format_map also honours format specs
         # ("{f:999999999}" allocates gigabytes) and attribute/index lookups on the values.
-        return _TEMPLATE_FIELD_RE.sub(
-            lambda m: str(data[m.group(1)]) if m.group(1) in data else m.group(0), template
-        )
+        return _TEMPLATE_FIELD_RE.sub(lambda m: str(data[m.group(1)]) if m.group(1) in data else m.group(0), template)
 
     def send(self, event, payload=None, title=None, body=None, attachments=None):
         if not self.is_enabled():

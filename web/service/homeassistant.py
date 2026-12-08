@@ -102,11 +102,11 @@ class HomeAssistantService:
             config = self._config_manager
 
         # If config is a ConfigManager (has .open() method), load the actual config
-        if config and hasattr(config, 'open'):
+        if config and hasattr(config, "open"):
             with config.open() as cfg:
                 config = cfg
 
-        if not config or not getattr(config, 'home_assistant', None):
+        if not config or not getattr(config, "home_assistant", None):
             return
 
         cfg = config.home_assistant
@@ -115,9 +115,7 @@ class HomeAssistantService:
         try:
             new_port = int(cfg.get("mqtt_port", _DEFAULT_PORT))
         except (TypeError, ValueError) as err:
-            log.warning(
-                f"HA MQTT: invalid mqtt_port in config ({err!r}), keeping current port {self._port}"
-            )
+            log.warning(f"HA MQTT: invalid mqtt_port in config ({err!r}), keeping current port {self._port}")
             new_port = self._port
         new_user = cfg.get("mqtt_username", "")
         new_password = cfg.get("mqtt_password", "")
@@ -132,12 +130,14 @@ class HomeAssistantService:
             need_restart = False
             action = None
             if self._client:  # Only if currently running
-                if (self._host != new_host or
-                    self._port != new_port or
-                    self._user != new_user or
-                    self._password != new_password or
-                    self._discovery_prefix != new_discovery_prefix or
-                    self._topic_prefix != new_topic_prefix):
+                if (
+                    self._host != new_host
+                    or self._port != new_port
+                    or self._user != new_user
+                    or self._password != new_password
+                    or self._discovery_prefix != new_discovery_prefix
+                    or self._topic_prefix != new_topic_prefix
+                ):
                     need_restart = True
                 if self._enabled and not new_enabled:
                     action = "stop"
@@ -152,7 +152,9 @@ class HomeAssistantService:
             self._topic_prefix = new_topic_prefix
             # Env vars take precedence over config file values
             new_tls, new_ca = self._tls_settings(cfg)
-            if self._client and (new_tls != getattr(self, "_mqtt_tls", False) or new_ca != getattr(self, "_mqtt_ca_cert", None)):
+            if self._client and (
+                new_tls != getattr(self, "_mqtt_tls", False) or new_ca != getattr(self, "_mqtt_ca_cert", None)
+            ):
                 need_restart = action is None
             self._mqtt_tls, self._mqtt_ca_cert = new_tls, new_ca
             self._ha_base_url = (os.getenv("HA_BASE_URL") or cfg.get("ha_base_url", "")).rstrip("/")
@@ -197,7 +199,9 @@ class HomeAssistantService:
 
             log.info(f"HA MQTT: connecting to {self._host}:{self._port}")
             if hasattr(paho_mqtt, "CallbackAPIVersion"):
-                self._client = paho_mqtt.Client(paho_mqtt.CallbackAPIVersion.VERSION1, client_id=f"ankerctl-{self._printer_sn}", clean_session=True)
+                self._client = paho_mqtt.Client(
+                    paho_mqtt.CallbackAPIVersion.VERSION1, client_id=f"ankerctl-{self._printer_sn}", clean_session=True
+                )
             else:
                 self._client = paho_mqtt.Client(client_id=f"ankerctl-{self._printer_sn}", clean_session=True)
 
@@ -297,8 +301,10 @@ class HomeAssistantService:
             self._stop_event = threading.Event()
             stop_event = self._stop_event
             self._availability_thread = threading.Thread(
-                target=self._availability_loop, args=(gen, stop_event),
-                daemon=True, name="ha-mqtt-avail",
+                target=self._availability_loop,
+                args=(gen, stop_event),
+                daemon=True,
+                name="ha-mqtt-avail",
             )
             avail_thread = self._availability_thread
         old_stop_event.set()
@@ -323,9 +329,7 @@ class HomeAssistantService:
 
         # Register MJPEG camera via HA config_entries REST API (best-effort).
         # Up to three 10 s HTTP calls: never on paho's network thread.
-        register = threading.Thread(
-            target=self._register_ha_mjpeg_camera, daemon=True, name="ha-camera-register"
-        )
+        register = threading.Thread(target=self._register_ha_mjpeg_camera, daemon=True, name="ha-camera-register")
         with self._lock:
             if self._client is not client:
                 return  # stopped meanwhile: stop() would never unregister what this creates
@@ -456,11 +460,13 @@ class HomeAssistantService:
 
     def _availability_config(self):
         """Return the availability block for discovery payloads."""
-        return [{
-            "topic": self._availability_topic(),
-            "payload_available": "online",
-            "payload_not_available": "offline",
-        }]
+        return [
+            {
+                "topic": self._availability_topic(),
+                "payload_available": "online",
+                "payload_not_available": "offline",
+            }
+        ]
 
     def _publish_discovery(self):
         """Publish all MQTT Discovery config payloads."""
@@ -643,8 +649,10 @@ class HomeAssistantService:
 
         log.info(f"HA camera stream available at: {stream_url}")
         log.info(f"HA camera snapshot available at: {snapshot_url}")
-        log.info(f"HA MQTT: published discovery configs ({len(sensors)} sensors, "
-                 f"{len(binary_sensors)} binary sensors, 1 switch, 1 camera)")
+        log.info(
+            f"HA MQTT: published discovery configs ({len(sensors)} sensors, "
+            f"{len(binary_sensors)} binary sensors, 1 switch, 1 camera)"
+        )
 
     # ------------------------------------------------------------------
     # HA REST API — MJPEG IP Camera config entry
@@ -744,8 +752,10 @@ class HomeAssistantService:
 
         # Idempotency check: look for an existing ankerctl mjpeg entry
         entries = self._ha_rest_request(
-            "GET", "/api/config/config_entries",
-            ha_base_url=ha_base_url, ha_token=ha_token,
+            "GET",
+            "/api/config/config_entries",
+            ha_base_url=ha_base_url,
+            ha_token=ha_token,
         )
         if entries is None:
             log.debug("HA REST: could not fetch config entries — skipping MJPEG registration")
@@ -761,19 +771,26 @@ class HomeAssistantService:
                     # Created by an older ankerctl, whose camera URLs carried the API key. HA does
                     # not return an entry's URLs, so replace it once with camera-token URLs (SEC-08).
                     log.info("HA: replacing the MJPEG camera entry created by an older ankerctl")
-                    if self._ha_rest_request(
-                        "DELETE", f"/api/config/config_entries/entry/{entry_id}",
-                        ha_base_url=ha_base_url, ha_token=ha_token,
-                    ) is None:
+                    if (
+                        self._ha_rest_request(
+                            "DELETE",
+                            f"/api/config/config_entries/entry/{entry_id}",
+                            ha_base_url=ha_base_url,
+                            ha_token=ha_token,
+                        )
+                        is None
+                    ):
                         log.warning("HA REST: could not replace the old MJPEG camera entry")
                         return
                     break
 
         # Start config flow
         flow_resp = self._ha_rest_request(
-            "POST", "/api/config/config_entries/flow",
+            "POST",
+            "/api/config/config_entries/flow",
             body={"handler": "mjpeg", "show_advanced_options": False},
-            ha_base_url=ha_base_url, ha_token=ha_token,
+            ha_base_url=ha_base_url,
+            ha_token=ha_token,
         )
         if not flow_resp or "flow_id" not in flow_resp:
             log.warning("HA REST: failed to start MJPEG config flow")
@@ -783,14 +800,16 @@ class HomeAssistantService:
 
         # Complete the config flow with camera details
         result = self._ha_rest_request(
-            "POST", f"/api/config/config_entries/flow/{flow_id}",
+            "POST",
+            f"/api/config/config_entries/flow/{flow_id}",
             body={
                 "mjpeg_url": mjpeg_url,
                 "still_image_url": snapshot_url,
                 "name": camera_name,
                 "verify_ssl": False,
             },
-            ha_base_url=ha_base_url, ha_token=ha_token,
+            ha_base_url=ha_base_url,
+            ha_token=ha_token,
         )
         if not result:
             log.warning("HA REST: failed to complete MJPEG config flow")
@@ -854,8 +873,10 @@ class HomeAssistantService:
 
         entry_id = self._ha_mjpeg_entry_id
         result = self._ha_rest_request(
-            "DELETE", f"/api/config/config_entries/entry/{entry_id}",
-            ha_base_url=ha_base_url, ha_token=ha_token,
+            "DELETE",
+            f"/api/config/config_entries/entry/{entry_id}",
+            ha_base_url=ha_base_url,
+            ha_token=ha_token,
         )
         if result is not None:
             log.info(f"HA: unregistered MJPEG camera {entry_id}")

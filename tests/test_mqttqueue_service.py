@@ -69,17 +69,21 @@ def test_forward_to_ha_updates_temperatures_and_progress():
     queue._forward_to_ha({"commandType": 1003, "currentTemp": 21500, "targetTemp": 22000})
     queue._forward_to_ha({"commandType": 1004, "currentTemp": 6500, "targetTemp": 7000})
     queue._state = PrintState.PRINTING
-    queue._forward_to_ha({
-        "commandType": 1001,
-        "progress": 50,
-        "name": "cube.gcode",
-        "totalTime": 120,
-        "time": 60,
-    })
+    queue._forward_to_ha(
+        {
+            "commandType": 1001,
+            "progress": 50,
+            "name": "cube.gcode",
+            "totalTime": 120,
+            "time": 60,
+        }
+    )
 
     assert {"nozzle_temp": 215, "nozzle_temp_target": 220} in ha_updates
     assert {"bed_temp": 65, "bed_temp_target": 70} in ha_updates
-    assert any(update.get("print_progress") == 50 and update.get("print_filename") == "cube.gcode" for update in ha_updates)
+    assert any(
+        update.get("print_progress") == 50 and update.get("print_filename") == "cube.gcode" for update in ha_updates
+    )
 
 
 def test_forward_to_ha_keeps_local_temperature_state_when_ha_is_disabled():
@@ -253,11 +257,13 @@ def test_handle_notification_does_not_confirm_filament_runout_on_alarm_alone():
     ha_updates, history_calls, timelapse_calls, events = [], [], [], []
     queue = _queue()
 
-    queue._handle_notification({
-        "commandType": 1085,
-        "errorCode": "0xFF01030001",
-        "errorLevel": "P1",
-    })
+    queue._handle_notification(
+        {
+            "commandType": 1085,
+            "errorCode": "0xFF01030001",
+            "errorLevel": "P1",
+        }
+    )
     state = queue.get_state()["filament"]
 
     assert state["state"] == "unknown"
@@ -274,11 +280,13 @@ def test_handle_notification_exposes_filament_pause_reason_when_print_pauses():
     queue = _queue()
     queue._state = PrintState.PRINTING
 
-    queue._handle_notification({
-        "commandType": 1085,
-        "errorCode": "0xFF01030001",
-        "errorLevel": "P1",
-    })
+    queue._handle_notification(
+        {
+            "commandType": 1085,
+            "errorCode": "0xFF01030001",
+            "errorLevel": "P1",
+        }
+    )
     queue._handle_notification({"commandType": 1000, "value": 2})
 
     state = queue.get_state()
@@ -295,11 +303,13 @@ def test_filament_runout_pause_keeps_not_loaded_until_resume():
     queue = _queue()
     queue._state = PrintState.PRINTING
 
-    queue._handle_notification({
-        "commandType": 1085,
-        "errorCode": "0xFF01030001",
-        "errorLevel": "P1",
-    })
+    queue._handle_notification(
+        {
+            "commandType": 1085,
+            "errorCode": "0xFF01030001",
+            "errorLevel": "P1",
+        }
+    )
     queue._handle_notification({"commandType": 1000, "value": 2})
     queue._handle_notification({"commandType": 1023, "value": 0, "progress": 100, "stepLen": 20})
 
@@ -325,11 +335,13 @@ def test_filament_change_and_runout_pause_timelapse_snapshots():
     queue._timelapse.set_capture_paused = lambda paused, reason=None: pause_calls.append((paused, reason))
 
     queue._handle_notification({"commandType": 1023, "value": 2, "progress": 25, "stepLen": 20})
-    queue._handle_notification({
-        "commandType": 1085,
-        "errorCode": "0xFF01030001",
-        "errorLevel": "P1",
-    })
+    queue._handle_notification(
+        {
+            "commandType": 1085,
+            "errorCode": "0xFF01030001",
+            "errorLevel": "P1",
+        }
+    )
     queue._handle_notification({"commandType": 1000, "value": 2})
     queue._handle_notification({"commandType": 1000, "value": 3})
 
@@ -352,16 +364,20 @@ def test_handle_notification_records_cross_printer_runout_alert(monkeypatch):
         raising=False,
     )
 
-    queue._handle_notification({
-        "commandType": 1085,
-        "errorCode": "0xFF01030001",
-        "errorLevel": "P1",
-    })
-    queue._handle_notification({
-        "commandType": 1000,
-        "subType": 2,
-        "value": 6,
-    })
+    queue._handle_notification(
+        {
+            "commandType": 1085,
+            "errorCode": "0xFF01030001",
+            "errorLevel": "P1",
+        }
+    )
+    queue._handle_notification(
+        {
+            "commandType": 1000,
+            "subType": 2,
+            "value": 6,
+        }
+    )
 
     assert len(alerts) == 1
     assert alerts[0]["printer_index"] == 1
@@ -416,16 +432,20 @@ def test_filament_runout_alarm_clears_if_printer_sends_clear_without_pause():
     ha_updates, history_calls, timelapse_calls, events = [], [], [], []
     queue = _queue()
 
-    queue._handle_notification({
-        "commandType": 1085,
-        "errorCode": "0xFF01030001",
-        "errorLevel": "P1",
-    })
-    queue._handle_notification({
-        "commandType": 1086,
-        "errorCode": "0xFF01030001",
-        "errorLevel": "P1",
-    })
+    queue._handle_notification(
+        {
+            "commandType": 1085,
+            "errorCode": "0xFF01030001",
+            "errorLevel": "P1",
+        }
+    )
+    queue._handle_notification(
+        {
+            "commandType": 1086,
+            "errorCode": "0xFF01030001",
+            "errorLevel": "P1",
+        }
+    )
     queue._handle_notification({"commandType": 1000, "value": 2})
 
     state = queue.get_state()
@@ -452,11 +472,13 @@ def test_event_notify_filament_break_sets_not_loaded_until_change_cycle_complete
     ha_updates, history_calls, timelapse_calls, events = [], [], [], []
     queue = _queue()
 
-    queue._handle_notification({
-        "commandType": 1000,
-        "subType": 2,
-        "value": 6,
-    })
+    queue._handle_notification(
+        {
+            "commandType": 1000,
+            "subType": 2,
+            "value": 6,
+        }
+    )
     assert queue.get_state()["filament"]["state"] == "not_loaded"
 
     queue._handle_notification({"commandType": 1023, "value": 2, "progress": 50, "stepLen": 20})
@@ -497,18 +519,22 @@ def test_handle_notification_start_finish_and_failure_paths(monkeypatch):
     queue._handle_notification({"commandType": 1000, "value": 1})
     queue._handle_notification({"commandType": 1000, "value": 0})
     queue._handle_notification({"commandType": 1044, "filePath": "/tmp/fail.gcode"})
-    queue._handle_notification({
-        "commandType": 1001,
-        "progress": 25,
-        "name": "fail.gcode",
-        "errorMessage": "jam",
-    })
-    queue._handle_notification({
-        "commandType": 1001,
-        "progress": 26,
-        "name": "fail.gcode",
-        "errorMessage": "jam",
-    })
+    queue._handle_notification(
+        {
+            "commandType": 1001,
+            "progress": 25,
+            "name": "fail.gcode",
+            "errorMessage": "jam",
+        }
+    )
+    queue._handle_notification(
+        {
+            "commandType": 1001,
+            "progress": 26,
+            "name": "fail.gcode",
+            "errorMessage": "jam",
+        }
+    )
 
     assert history_calls[0][0] == "start"
     assert history_calls[1][0] == "finish"
@@ -810,9 +836,7 @@ def test_start_stored_file_uses_longer_confirmation_timeout_for_onboard_storage(
 
     monkeypatch.setattr(queue, "_await_stored_file_start_confirmation", confirm)
 
-    started = queue.start_stored_file(
-        "/usr/data/local/model/AnkerMake Model/Autodesk_Kickstarter_Geometry.gcode"
-    )
+    started = queue.start_stored_file("/usr/data/local/model/AnkerMake Model/Autodesk_Kickstarter_Geometry.gcode")
 
     assert started is True
     assert timeouts == [20.0]
@@ -908,10 +932,12 @@ def test_stored_file_source_preview_does_not_activate_pre_print_window():
     queue = _queue()
 
     queue.mark_pending_print_start("Top parts 5h_PETG_M5 grey.gcode")
-    queue._handle_notification({
-        "commandType": 1044,
-        "filePath": "/tmp/udisk/udisk1/Top parts 5h_PETG_M5 grey.gcode",
-    })
+    queue._handle_notification(
+        {
+            "commandType": 1044,
+            "filePath": "/tmp/udisk/udisk1/Top parts 5h_PETG_M5 grey.gcode",
+        }
+    )
 
     state = queue.get_state()["print"]
     assert state["pending_start"] is True
@@ -924,14 +950,23 @@ def test_1044_preview_url_is_cached_for_stored_file_paths():
     ha_updates, history_calls, timelapse_calls, events = [], [], [], []
     queue = _queue()
 
-    queue._handle_notification({
-        "commandType": 1044,
-        "filePath": "/tmp/udisk/udisk1/preview-me.gcode",
-        "url": "https://example.test/preview.png",
-    })
+    queue._handle_notification(
+        {
+            "commandType": 1044,
+            "filePath": "/tmp/udisk/udisk1/preview-me.gcode",
+            "url": "https://example.test/preview.png",
+        }
+    )
 
-    assert queue.get_cached_stored_file_preview_url("/tmp/udisk/udisk1/preview-me.gcode") == "https://example.test/preview.png"
-    assert ("preview", ("https://example.test/preview.png",), {"filename": "preview-me.gcode", "task_id": None}) in history_calls
+    assert (
+        queue.get_cached_stored_file_preview_url("/tmp/udisk/udisk1/preview-me.gcode")
+        == "https://example.test/preview.png"
+    )
+    assert (
+        "preview",
+        ("https://example.test/preview.png",),
+        {"filename": "preview-me.gcode", "task_id": None},
+    ) in history_calls
 
 
 def test_get_stored_file_preview_url_requests_selection_and_returns_cached_preview(monkeypatch):
@@ -976,10 +1011,12 @@ def test_tmpmodel_preview_activates_pre_print_window():
     queue = _queue()
 
     queue.mark_pending_print_start("Top parts 5h_PETG_M5 grey.gcode")
-    queue._handle_notification({
-        "commandType": 1044,
-        "filePath": "/usr/data/local/tmpmodel/Top parts 5h_PETG_M5 grey.gcode",
-    })
+    queue._handle_notification(
+        {
+            "commandType": 1044,
+            "filePath": "/usr/data/local/tmpmodel/Top parts 5h_PETG_M5 grey.gcode",
+        }
+    )
 
     state = queue.get_state()["print"]
     assert state["pending_start"] is False
@@ -994,10 +1031,12 @@ def test_tmpmodel_preview_activates_pre_print_window_after_prepare_value_8():
 
     queue.mark_pending_print_start("Top parts 5h_PETG_M5 grey.gcode")
     queue._handle_notification({"commandType": 1000, "value": 8})
-    queue._handle_notification({
-        "commandType": 1044,
-        "filePath": "/usr/data/local/tmpmodel/Top parts 5h_PETG_M5 grey.gcode",
-    })
+    queue._handle_notification(
+        {
+            "commandType": 1044,
+            "filePath": "/usr/data/local/tmpmodel/Top parts 5h_PETG_M5 grey.gcode",
+        }
+    )
 
     state = queue.get_state()["print"]
     assert state["pending_start"] is False
@@ -1012,12 +1051,14 @@ def test_print_schedule_can_confirm_onboard_stored_file_pre_print_window():
 
     queue.mark_pending_print_start("Autodesk_Kickstarter_Geometry.gcode")
     queue._pending_stored_file_path = "/usr/data/local/model/Autodesk_Kickstarter_Geometry.gcode"
-    queue._handle_notification({
-        "commandType": 1001,
-        "progress": 0,
-        "name": "Autodesk_Kickstarter_Geometry.gcode",
-        "time": 120,
-    })
+    queue._handle_notification(
+        {
+            "commandType": 1001,
+            "progress": 0,
+            "name": "Autodesk_Kickstarter_Geometry.gcode",
+            "time": 120,
+        }
+    )
 
     state = queue.get_state()["print"]
     assert state["pending_start"] is False
@@ -1069,19 +1110,37 @@ def test_prepare_state_cancels_on_value_zero_after_stop():
     ha_updates, history_calls, timelapse_calls, events = [], [], [], []
     queue = _queue()
 
-    queue._handle_notification({
-        "commandType": 1001,
-        "progress": 0,
-        "name": "warmup.gcode",
-        "task_id": "task-1",
-    })
+    queue._handle_notification(
+        {
+            "commandType": 1001,
+            "progress": 0,
+            "name": "warmup.gcode",
+            "task_id": "task-1",
+        }
+    )
     queue._handle_notification({"commandType": 1000, "value": 8})
     queue._stop_requested = True
     queue._handle_notification({"commandType": 1000, "value": 0})
 
     assert history_calls == [("fail", (), {"filename": "warmup.gcode", "reason": "cancelled", "task_id": "task-1"})]
     assert timelapse_calls == [("fail",)]
-    assert events == [("print_failed", {"filename": "warmup.gcode", "percent": 0, "elapsed_seconds": "", "remaining_seconds": "", "duration_seconds": "", "elapsed": "", "remaining": "", "duration": "", "reason": "cancelled"}, False)]
+    assert events == [
+        (
+            "print_failed",
+            {
+                "filename": "warmup.gcode",
+                "percent": 0,
+                "elapsed_seconds": "",
+                "remaining_seconds": "",
+                "duration_seconds": "",
+                "elapsed": "",
+                "remaining": "",
+                "duration": "",
+                "reason": "cancelled",
+            },
+            False,
+        )
+    ]
     assert queue.get_state()["print"]["preparing"] is False
 
 
@@ -1108,7 +1167,23 @@ def test_pending_start_stop_cancels_before_print_becomes_active():
     ]
     assert history_calls == [("fail", (), {"filename": "queued.gcode", "reason": "cancelled", "task_id": None})]
     assert timelapse_calls == [("fail",)]
-    assert events == [("print_failed", {"filename": "queued.gcode", "percent": 0, "elapsed_seconds": "", "remaining_seconds": "", "duration_seconds": "", "elapsed": "", "remaining": "", "duration": "", "reason": "cancelled"}, False)]
+    assert events == [
+        (
+            "print_failed",
+            {
+                "filename": "queued.gcode",
+                "percent": 0,
+                "elapsed_seconds": "",
+                "remaining_seconds": "",
+                "duration_seconds": "",
+                "elapsed": "",
+                "remaining": "",
+                "duration": "",
+                "reason": "cancelled",
+            },
+            False,
+        )
+    ]
     assert queue.get_state()["print"]["pending_start"] is False
     assert queue._stop_requested is False
 
@@ -1185,11 +1260,13 @@ def test_startup_attached_print_prompts_before_starting_timelapse(monkeypatch):
     queue = _queue()
     queue._timelapse_start_prompt_window_until = now[0] + 20.0
 
-    queue._handle_notification({
-        "commandType": 1001,
-        "progress": 2500,
-        "name": "startup.gcode",
-    })
+    queue._handle_notification(
+        {
+            "commandType": 1001,
+            "progress": 2500,
+            "name": "startup.gcode",
+        }
+    )
 
     assert queue._state == PrintState.PRINTING
     assert history_calls == [("start", ("startup.gcode",), {"task_id": None})]
@@ -1214,11 +1291,13 @@ def test_active_print_after_startup_window_auto_starts_timelapse(monkeypatch):
     queue = _queue()
     queue._timelapse_start_prompt_window_until = now[0] - 1.0
 
-    queue._handle_notification({
-        "commandType": 1001,
-        "progress": 2500,
-        "name": "auto-start.gcode",
-    })
+    queue._handle_notification(
+        {
+            "commandType": 1001,
+            "progress": 2500,
+            "name": "auto-start.gcode",
+        }
+    )
 
     assert queue._state == PrintState.PRINTING
     assert timelapse_calls == [("start", "auto-start.gcode")]
@@ -1279,11 +1358,13 @@ def test_out_of_order_ct1001_before_ct1000():
     queue = _queue()
 
     # Progress arrives first (out of order) — should activate print
-    queue._handle_notification({
-        "commandType": 1001,
-        "progress": 2500,       # 25% on the 0-10000 scale
-        "name": "cube.gcode",
-    })
+    queue._handle_notification(
+        {
+            "commandType": 1001,
+            "progress": 2500,  # 25% on the 0-10000 scale
+            "name": "cube.gcode",
+        }
+    )
 
     assert queue._state == PrintState.PRINTING
     start_events = [e for e in events if e[0] == "print_started"]
@@ -1332,12 +1413,14 @@ def test_stale_post_completion_updates_for_same_task_are_ignored(monkeypatch):
     now = [100.0]
     monkeypatch.setattr("web.service.mqtt.time.monotonic", lambda: now[0])
 
-    queue._handle_notification({
-        "commandType": 1001,
-        "progress": 2500,
-        "name": "cube.gcode",
-        "task_id": "task-dup",
-    })
+    queue._handle_notification(
+        {
+            "commandType": 1001,
+            "progress": 2500,
+            "name": "cube.gcode",
+            "task_id": "task-dup",
+        }
+    )
     queue._handle_notification({"commandType": 1000, "value": 0})
 
     history_calls.clear()
@@ -1345,18 +1428,22 @@ def test_stale_post_completion_updates_for_same_task_are_ignored(monkeypatch):
     events.clear()
 
     now[0] += 5.0
-    queue._handle_notification({
-        "commandType": 1001,
-        "progress": 9900,
-        "name": "cube.gcode",
-        "task_id": "task-dup",
-    })
-    queue._handle_notification({
-        "commandType": 1001,
-        "progress": 10000,
-        "name": "cube.gcode",
-        "task_id": "task-dup",
-    })
+    queue._handle_notification(
+        {
+            "commandType": 1001,
+            "progress": 9900,
+            "name": "cube.gcode",
+            "task_id": "task-dup",
+        }
+    )
+    queue._handle_notification(
+        {
+            "commandType": 1001,
+            "progress": 10000,
+            "name": "cube.gcode",
+            "task_id": "task-dup",
+        }
+    )
 
     assert queue._state == PrintState.IDLE
     assert history_calls == []
@@ -1371,12 +1458,14 @@ def test_bare_ct1000_start_is_ignored_immediately_after_completion(monkeypatch):
     now = [100.0]
     monkeypatch.setattr("web.service.mqtt.time.monotonic", lambda: now[0])
 
-    queue._handle_notification({
-        "commandType": 1001,
-        "progress": 2500,
-        "name": "cube.gcode",
-        "task_id": "task-bare",
-    })
+    queue._handle_notification(
+        {
+            "commandType": 1001,
+            "progress": 2500,
+            "name": "cube.gcode",
+            "task_id": "task-bare",
+        }
+    )
     queue._handle_notification({"commandType": 1000, "value": 0})
 
     history_calls.clear()
@@ -1405,11 +1494,13 @@ def test_ct1001_blocked_during_pre_print_window():
     queue._last_filename = "cube.gcode"
 
     # ct=1001 progress should be blocked (state is PRE_PRINT, not IDLE)
-    queue._handle_notification({
-        "commandType": 1001,
-        "progress": 2500,
-        "name": "cube.gcode",
-    })
+    queue._handle_notification(
+        {
+            "commandType": 1001,
+            "progress": 2500,
+            "name": "cube.gcode",
+        }
+    )
 
     # Should still be in pre-print window, no activation side effects
     assert queue._state == PrintState.PRE_PRINT, "Pre-print window should not be cleared by ct=1001"
@@ -1422,7 +1513,12 @@ def test_ct1001_blocked_during_pre_print_window():
 def test_print_state_enum_values():
     """PrintState enum has all expected members."""
     assert set(PrintState.__members__.keys()) == {
-        "IDLE", "PREPARING", "PRE_PRINT", "PRINTING", "PAUSED", "FAILED",
+        "IDLE",
+        "PREPARING",
+        "PRE_PRINT",
+        "PRINTING",
+        "PAUSED",
+        "FAILED",
     }
 
 
@@ -1529,22 +1625,26 @@ def test_duplicate_ct1001_failure_only_fires_once():
     queue = _queue()
 
     # Activate a print via ct=1001 progress
-    queue._handle_notification({
-        "commandType": 1001,
-        "progress": 2500,
-        "name": "cube.gcode",
-    })
+    queue._handle_notification(
+        {
+            "commandType": 1001,
+            "progress": 2500,
+            "name": "cube.gcode",
+        }
+    )
     assert queue._state == PrintState.PRINTING
 
     # First failure — should fire
     events.clear()
     history_calls.clear()
-    queue._handle_notification({
-        "commandType": 1001,
-        "progress": 2500,
-        "name": "cube.gcode",
-        "errorMessage": "jam",
-    })
+    queue._handle_notification(
+        {
+            "commandType": 1001,
+            "progress": 2500,
+            "name": "cube.gcode",
+            "errorMessage": "jam",
+        }
+    )
 
     fail_events = [e for e in events if e[0] == "print_failed"]
     fail_records = [c for c in history_calls if c[0] == "fail"]
@@ -1555,12 +1655,14 @@ def test_duplicate_ct1001_failure_only_fires_once():
     # Second failure — should be suppressed by _failure_sent
     events.clear()
     history_calls.clear()
-    queue._handle_notification({
-        "commandType": 1001,
-        "progress": 2500,
-        "name": "cube.gcode",
-        "errorMessage": "jam",
-    })
+    queue._handle_notification(
+        {
+            "commandType": 1001,
+            "progress": 2500,
+            "name": "cube.gcode",
+            "errorMessage": "jam",
+        }
+    )
 
     dup_fail_events = [e for e in events if e[0] == "print_failed"]
     dup_fail_records = [c for c in history_calls if c[0] == "fail"]
@@ -1577,27 +1679,33 @@ def test_new_print_starts_after_ct1001_failure():
     queue = _queue()
 
     # Activate and then fail via ct=1001
-    queue._handle_notification({
-        "commandType": 1001,
-        "progress": 2500,
-        "name": "first.gcode",
-    })
-    queue._handle_notification({
-        "commandType": 1001,
-        "progress": 2500,
-        "name": "first.gcode",
-        "errorMessage": "jam",
-    })
+    queue._handle_notification(
+        {
+            "commandType": 1001,
+            "progress": 2500,
+            "name": "first.gcode",
+        }
+    )
+    queue._handle_notification(
+        {
+            "commandType": 1001,
+            "progress": 2500,
+            "name": "first.gcode",
+            "errorMessage": "jam",
+        }
+    )
     assert queue._state == PrintState.FAILED
 
     # New print starts via ct=1001 progress — must not be blocked by FAILED state
     events.clear()
     history_calls.clear()
-    queue._handle_notification({
-        "commandType": 1001,
-        "progress": 500,
-        "name": "second.gcode",
-    })
+    queue._handle_notification(
+        {
+            "commandType": 1001,
+            "progress": 500,
+            "name": "second.gcode",
+        }
+    )
 
     assert queue._state == PrintState.PRINTING, f"Expected PRINTING, got {queue._state}"
     start_events = [e for e in events if e[0] == "print_started"]
@@ -1763,11 +1871,13 @@ def test_ct1001_progress_ignored_during_pause():
     assert queue._state == PrintState.PAUSED
 
     events.clear()
-    queue._handle_notification({
-        "commandType": 1001,
-        "progress": 5000,
-        "name": "cube.gcode",
-    })
+    queue._handle_notification(
+        {
+            "commandType": 1001,
+            "progress": 5000,
+            "name": "cube.gcode",
+        }
+    )
 
     assert queue._state == PrintState.PAUSED, "State should remain PAUSED"
     progress_events = [e for e in events if e[0] == "print_progress"]
@@ -1790,12 +1900,14 @@ def test_ct1001_failure_during_pause_is_swallowed():
 
     events.clear()
     history_calls.clear()
-    queue._handle_notification({
-        "commandType": 1001,
-        "progress": 5000,
-        "name": "cube.gcode",
-        "errorMessage": "jam",
-    })
+    queue._handle_notification(
+        {
+            "commandType": 1001,
+            "progress": 5000,
+            "name": "cube.gcode",
+            "errorMessage": "jam",
+        }
+    )
 
     assert queue._state == PrintState.PAUSED, "Should remain PAUSED"
     fail_events = [e for e in events if e[0] == "print_failed"]
@@ -1812,15 +1924,13 @@ def test_pause_and_resume_guards_reject_invalid_states():
     queue = _queue()
 
     # value=2 from each non-PRINTING state
-    for state in (PrintState.IDLE, PrintState.PREPARING, PrintState.PRE_PRINT,
-                  PrintState.PAUSED, PrintState.FAILED):
+    for state in (PrintState.IDLE, PrintState.PREPARING, PrintState.PRE_PRINT, PrintState.PAUSED, PrintState.FAILED):
         queue._state = state
         queue._handle_notification({"commandType": 1000, "value": 2})
         assert queue._state == state, f"value=2 from {state.name} should be no-op"
 
     # value=3 from each non-PAUSED state
-    for state in (PrintState.IDLE, PrintState.PREPARING, PrintState.PRE_PRINT,
-                  PrintState.PRINTING, PrintState.FAILED):
+    for state in (PrintState.IDLE, PrintState.PREPARING, PrintState.PRE_PRINT, PrintState.PRINTING, PrintState.FAILED):
         queue._state = state
         queue._handle_notification({"commandType": 1000, "value": 3})
         assert queue._state == state, f"value=3 from {state.name} should be no-op"
@@ -1842,11 +1952,13 @@ def test_forward_to_ha_reports_paused_during_ct1001():
     queue = _queue()
     queue._state = PrintState.PAUSED
 
-    queue._forward_to_ha({
-        "commandType": 1001,
-        "progress": 5000,
-        "name": "cube.gcode",
-    })
+    queue._forward_to_ha(
+        {
+            "commandType": 1001,
+            "progress": 5000,
+            "name": "cube.gcode",
+        }
+    )
 
     paused_updates = [u for u in ha_updates if u.get("print_status") == "paused"]
     assert len(paused_updates) >= 1, "HA should report 'paused' for ct=1001 during pause"
@@ -1880,6 +1992,7 @@ def test_worker_run_raises_restart_signal_when_mqtt_stuck():
     class _FakeClient:
         def fetch(self, timeout):
             return []
+
         def query(self, cmd):
             pass
 
@@ -1899,6 +2012,7 @@ def test_worker_run_no_restart_within_grace_period():
     class _FakeClient:
         def fetch(self, timeout):
             return []
+
         def query(self, cmd):
             pass
 
@@ -1921,6 +2035,7 @@ def test_worker_run_raises_restart_signal_when_no_message_ever_received():
     class _FakeClient:
         def fetch(self, timeout):
             return []
+
         def query(self, cmd):
             pass
 
@@ -1942,8 +2057,11 @@ def test_worker_run_increments_silent_count_and_uses_backoff():
     queue._silent_reconnect_count = 3  # pre-seeded: in production this accumulates via worker_init (not worker_start)
 
     class _FakeClient:
-        def fetch(self, timeout): return []
-        def query(self, cmd): pass
+        def fetch(self, timeout):
+            return []
+
+        def query(self, cmd):
+            pass
 
     queue.client = _FakeClient()
     queue._last_query = time.time()
@@ -1966,12 +2084,16 @@ def test_worker_run_resets_silent_count_on_message():
     queue._silent_reconnect_count = 7
 
     from libflagship.mqtt import MqttMsgType
+
     fake_msg = SimpleNamespace(topic="test", payload=b"")
     fake_body = [{"commandType": MqttMsgType.ZZ_MQTT_CMD_APP_QUERY_STATUS.value}]
 
     class _FakeClient:
-        def fetch(self, timeout): return [(fake_msg, fake_body)]
-        def query(self, cmd): pass
+        def fetch(self, timeout):
+            return [(fake_msg, fake_body)]
+
+        def query(self, cmd):
+            pass
 
     queue.client = _FakeClient()
     queue._last_query = time.time()
@@ -1992,8 +2114,11 @@ def test_silent_reconnect_count_accumulates_across_reconnects():
     queue = _queue()
 
     class _FakeClient:
-        def fetch(self, timeout): return []
-        def query(self, cmd): pass
+        def fetch(self, timeout):
+            return []
+
+        def query(self, cmd):
+            pass
 
     def _make_stuck_queue():
         queue._connection_started_at = time.time() - 100.0
@@ -2138,8 +2263,11 @@ def _stuck_queue():
     queue._silent_reconnect_count = 0
 
     class _FakeClient:
-        def fetch(self, timeout): return []
-        def query(self, cmd): pass
+        def fetch(self, timeout):
+            return []
+
+        def query(self, cmd):
+            pass
 
     queue.client = _FakeClient()
     queue._last_query = time.time()
@@ -2221,6 +2349,7 @@ def test_failed_reconnect_after_watchdog_restart_stops_kept_ha_bridge(monkeypatc
         queue.worker_start()
 
     assert stops == [True]
+
 
 def _start_progress_print(queue, now, task="task-pre"):
     queue._handle_notification({"commandType": 1001, "progress": 500, "name": "part.gcode", "task_id": task})
@@ -2463,6 +2592,7 @@ def test_completion_hold_waits_while_paused(monkeypatch):
     assert queue._state == PrintState.PAUSED
     assert queue._pending_progress_completion is not None
     assert _finish_calls() == []
+
 
 def test_mqtt_connected_follows_printer_messages_not_broker_connect():
     """mqtt_connected turns on with the first message from the printer and off

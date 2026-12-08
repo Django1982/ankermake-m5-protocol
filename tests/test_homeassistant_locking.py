@@ -67,6 +67,7 @@ def test_light_command_during_stop_does_not_deadlock():
             super().loop_stop()
 
     import web
+
     old = web.set_printer_light_state
     web.set_printer_light_state = lambda on, idx=None: True
     try:

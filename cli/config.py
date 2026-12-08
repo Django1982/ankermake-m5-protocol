@@ -31,7 +31,6 @@ from .model import (
 
 
 class BaseConfigManager:
-
     def __init__(self, dirs: PlatformDirs, classes=None):
         self._dirs = dirs
         if classes:
@@ -99,7 +98,9 @@ class BaseConfigManager:
         """
         path = self.config_path(name)
         data = json.dumps(value, default=self._save_json, indent=2) + "\n"
-        with tempfile.NamedTemporaryFile("w", dir=path.parent, prefix=f".{path.name}.", suffix=".tmp", delete=False) as tmp:
+        with tempfile.NamedTemporaryFile(
+            "w", dir=path.parent, prefix=f".{path.name}.", suffix=".tmp", delete=False
+        ) as tmp:
             tmp.write(data)
             tmp.flush()
             os.fsync(tmp.fileno())
@@ -112,7 +113,6 @@ class BaseConfigManager:
 
 
 class AnkerConfigManager(BaseConfigManager):
-
     def modify(self):
         return self._borrow("default", write=True)
 
@@ -138,8 +138,8 @@ class AnkerConfigManager(BaseConfigManager):
 
 
 API_KEY_MIN_LENGTH = 16
-API_KEY_PATTERN = re.compile(r'^[a-zA-Z0-9_-]+$')
-HEX_AUTH_TOKEN_RE = re.compile(r'^[0-9a-f]{47,48}$')
+API_KEY_PATTERN = re.compile(r"^[a-zA-Z0-9_-]+$")
+HEX_AUTH_TOKEN_RE = re.compile(r"^[0-9a-f]{47,48}$")
 
 
 def validate_api_key(key):
@@ -177,13 +177,16 @@ def load_config_from_api(auth_token, region, insecure):
     appapi = AnkerHTTPAppApiV1(auth_token=auth_token, user_id=profile["user_id"], region=region, verify=not insecure)
 
     # create config object
-    config = Config(account=Account(
-        auth_token=auth_token,
-        region=region,
-        user_id=profile['user_id'],
-        email=profile["email"],
-        country=profile.get("country", {}).get("code", ""),
-    ), printers=[])
+    config = Config(
+        account=Account(
+            auth_token=auth_token,
+            region=region,
+            user_id=profile["user_id"],
+            email=profile["email"],
+            country=profile.get("country", {}).get("code", ""),
+        ),
+        printers=[],
+    )
 
     log.info("Requesting printer list..")
     printers = appapi.query_fdm_list() or []
@@ -198,21 +201,23 @@ def load_config_from_api(auth_token, region, insecure):
     printers.sort(key=lambda p: p["station_id"])
     for pr in printers:
         station_sn = pr["station_sn"]
-        config.printers.append(Printer(
-            id=pr["station_id"],
-            sn=station_sn,
-            name=pr["station_name"],
-            model=pr["station_model"],
-            create_time=datetime.fromtimestamp(pr["create_time"]),
-            update_time=datetime.fromtimestamp(pr["update_time"]),
-            mqtt_key=unhex(pr["secret_key"]),
-            wifi_mac=pr["wifi_mac"],
-            ip_addr=pr["ip_addr"],
-            api_hosts=pppp_decode_initstring(pr["app_conn"]),
-            p2p_hosts=pppp_decode_initstring(pr["p2p_conn"]),
-            p2p_duid=pr["p2p_did"],
-            p2p_key=dsks[pr["station_sn"]]["dsk_key"],
-        ))
+        config.printers.append(
+            Printer(
+                id=pr["station_id"],
+                sn=station_sn,
+                name=pr["station_name"],
+                model=pr["station_model"],
+                create_time=datetime.fromtimestamp(pr["create_time"]),
+                update_time=datetime.fromtimestamp(pr["update_time"]),
+                mqtt_key=unhex(pr["secret_key"]),
+                wifi_mac=pr["wifi_mac"],
+                ip_addr=pr["ip_addr"],
+                api_hosts=pppp_decode_initstring(pr["app_conn"]),
+                p2p_hosts=pppp_decode_initstring(pr["p2p_conn"]),
+                p2p_duid=pr["p2p_did"],
+                p2p_key=dsks[pr["station_sn"]]["dsk_key"],
+            )
+        )
         log.info(f"Adding printer [{station_sn}]")
 
     return config
@@ -260,8 +265,10 @@ def import_config_from_server(config, login_data, insecure):
 
     if cfg is None:
         if isinstance(last_error, APIError):
-            log.critical(f"Config import failed: {last_error} "
-                         "(auth token might be expired: try 'ankerctl config login' to refresh)")
+            log.critical(
+                f"Config import failed: {last_error} "
+                "(auth token might be expired: try 'ankerctl config login' to refresh)"
+            )
         elif last_error is not None:
             log.critical(f"Config import failed: {last_error}")
         raise last_error
@@ -323,11 +330,7 @@ def attempt_config_upgrade(config, profile, insecure):
     path = config.config_path("default")
     with path.open() as f:
         data = json.load(f)
-    cfg = load_config_from_api(
-        data["account"]["auth_token"],
-        data["account"]["region"],
-        insecure
-    )
+    cfg = load_config_from_api(data["account"]["auth_token"], data["account"]["region"], insecure)
 
     # save config to json file named `ankerctl/default.json`
     existing = config.load("default", None)

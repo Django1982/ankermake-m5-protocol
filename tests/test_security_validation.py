@@ -106,7 +106,7 @@ def _auth_headers():
 class TestSQLInjectionProtection:
     """Test SQL injection prevention in database operations"""
 
-    @patch('web.service.filament.FilamentStore')
+    @patch("web.service.filament.FilamentStore")
     def test_filament_profile_name_sql_injection(self, mock_store):
         """Filament profile with SQL in name doesn't corrupt DB"""
         # Malicious name attempting SQL injection
@@ -176,12 +176,8 @@ class TestPathTraversalProtection:
             monkeypatch.setattr(web_module, "_log_dir", str(tmp_path))
             (tmp_path / "web.log").write_text("hello\n")
 
-            dotdot = client.get(
-                "/api/debug/logs/..web.log", headers=_auth_headers()
-            )
-            encoded = client.get(
-                "/api/debug/logs/..%2F..%2Fetc%2Fpasswd", headers=_auth_headers()
-            )
+            dotdot = client.get("/api/debug/logs/..web.log", headers=_auth_headers())
+            encoded = client.get("/api/debug/logs/..%2F..%2Fetc%2Fpasswd", headers=_auth_headers())
             legit = client.get("/api/debug/logs/web.log", headers=_auth_headers())
         finally:
             monkeypatch.setenv("ANKERCTL_DEV_MODE", "false")
@@ -463,6 +459,7 @@ class TestFileSystemSecurity:
 
 
 # Integration test: Full security audit
+
 
 class TestSecurityIntegration:
     """Integration tests combining multiple attack vectors"""

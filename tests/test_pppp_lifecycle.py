@@ -91,6 +91,7 @@ def test_stop_is_bounded_when_the_thread_never_signals():
 
 # -- FileTransferService ------------------------------------------------------
 
+
 class _Borrow:
     def __enter__(self):
         return SimpleNamespace(history=None, mark_pending_print_start=lambda *a, **k: None)
@@ -145,6 +146,7 @@ def test_send_bytes_closes_the_pppp_socket(monkeypatch, fail):
 
 # -- cli.pppp.pppp_open --------------------------------------------------------
 
+
 def test_pppp_open_closes_socket_when_lan_search_cannot_be_sent(monkeypatch):
     import cli.pppp
 
@@ -167,6 +169,7 @@ def test_pppp_open_closes_socket_when_lan_search_cannot_be_sent(monkeypatch):
 
 # -- PPPPService.worker_start --------------------------------------------------
 
+
 @pytest.mark.parametrize("failure", [ConnectionResetError(), OSError("boom")])
 def test_pppp_service_closes_socket_when_handshake_fails(monkeypatch, failure):
     import web
@@ -186,9 +189,7 @@ def test_pppp_service_closes_socket_when_handshake_fails(monkeypatch, failure):
     monkeypatch.setitem(app.config, "config", _Cfg())
     monkeypatch.setitem(app.config, "pppp_dump", None)
     monkeypatch.setattr(pppp_mod.cli.pppp, "pppp_resolve_printer_ip", lambda *a, **k: PEER[0])
-    monkeypatch.setattr(
-        pppp_mod.AnkerPPPPAsyncApi, "open_lan", classmethod(lambda cls, duid, host: api)
-    )
+    monkeypatch.setattr(pppp_mod.AnkerPPPPAsyncApi, "open_lan", classmethod(lambda cls, duid, host: api))
     svc = pppp_mod.PPPPService(printer_index=0)
     with pytest.raises((ServiceRestartSignal, OSError)):
         svc.worker_start()
@@ -197,6 +198,7 @@ def test_pppp_service_closes_socket_when_handshake_fails(monkeypatch, failure):
 
 
 # -- MqttQueue.worker_stop -----------------------------------------------------
+
 
 def test_mqtt_worker_stop_disconnects_client():
     from web.service.mqtt import MqttQueue

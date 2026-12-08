@@ -237,13 +237,15 @@ def apply_config_env_precedence(section, stored, merged):
             log.warning(
                 "Environment variable %s is ignored: %s.%s in the config file takes precedence. "
                 "Set %s=1 to let the environment win (this becomes the default in v2.0.0).",
-                name, section, key, ENV_OVERRIDES_CONFIG_ENVVAR,
+                name,
+                section,
+                key,
+                ENV_OVERRIDES_CONFIG_ENVVAR,
             )
     return merged
 
 
 class Serialize:
-
     @classmethod
     def from_dict(cls, data):
         res = {}

@@ -249,7 +249,7 @@ country_codes = [
     {"c": "EH", "n": "Western Sahara"},
     {"c": "YE", "n": "Yemen"},
     {"c": "ZM", "n": "Zambia"},
-    {"c": "ZW", "n": "Zimbabwe"}
+    {"c": "ZW", "n": "Zimbabwe"},
 ]
 
 

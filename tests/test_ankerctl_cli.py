@@ -27,7 +27,9 @@ def test_main_configures_logging_and_skips_upgrade_for_http(monkeypatch):
     upgrades = []
 
     monkeypatch.setattr("ankerctl.cli.config.configmgr", lambda: fake_config)
-    monkeypatch.setattr("ankerctl.cli.logfmt.setup_logging", lambda level, log_dir=None: logging_calls.append((level, log_dir)))
+    monkeypatch.setattr(
+        "ankerctl.cli.logfmt.setup_logging", lambda level, log_dir=None: logging_calls.append((level, log_dir))
+    )
     monkeypatch.setattr("ankerctl.Environment.upgrade_config_if_needed", lambda self: upgrades.append("upgrade"))
     monkeypatch.setattr("ankerctl.libflagship.seccode.calc_check_code", lambda duid, mac: "CODE123")
 
@@ -217,13 +219,17 @@ def test_mqtt_file_list_probe_uses_usb_default_value_and_allows_override(monkeyp
 
 def test_parse_file_list_replies_filters_mismatched_storage_paths():
     result = cli.mqtt.parse_file_list_replies(
-        [{
-            "commandType": 1009,
-            "fileLists": json.dumps([
-                {"name": "cube.gcode", "path": "/usr/data/local/model/cube.gcode", "timestamp": 123},
-                {"name": "usb.gcode", "path": "/tmp/udisk/udisk1/usb.gcode", "timestamp": 456},
-            ]),
-        }],
+        [
+            {
+                "commandType": 1009,
+                "fileLists": json.dumps(
+                    [
+                        {"name": "cube.gcode", "path": "/usr/data/local/model/cube.gcode", "timestamp": 123},
+                        {"name": "usb.gcode", "path": "/tmp/udisk/udisk1/usb.gcode", "timestamp": 456},
+                    ]
+                ),
+            }
+        ],
         requested_source="onboard",
     )
 
@@ -248,7 +254,12 @@ def test_http_calc_sec_code_and_webserver_run_dispatch(monkeypatch):
     monkeypatch.setattr("ankerctl.Environment.upgrade_config_if_needed", lambda self: None)
     monkeypatch.setattr("ankerctl.Environment.load_config", lambda self, required=True: None)
     monkeypatch.setattr("ankerctl.libflagship.seccode.create_check_code_v1", lambda duid, mac: (123, "SEC456"))
-    monkeypatch.setattr("web.webserver", lambda config, printer_index, host, port, insecure, **kwargs: webserver_calls.append((config, printer_index, host, port, insecure, kwargs)))
+    monkeypatch.setattr(
+        "web.webserver",
+        lambda config, printer_index, host, port, insecure, **kwargs: webserver_calls.append(
+            (config, printer_index, host, port, insecure, kwargs)
+        ),
+    )
 
     sec_result = runner.invoke(
         ankerctl.main,
@@ -256,16 +267,26 @@ def test_http_calc_sec_code_and_webserver_run_dispatch(monkeypatch):
     )
     run_result = runner.invoke(
         ankerctl.main,
-        ["--insecure", "--pppp-dump", "trace.log", "--printer", "1", "webserver", "run", "--host", "0.0.0.0", "--port", "7788"],
+        [
+            "--insecure",
+            "--pppp-dump",
+            "trace.log",
+            "--printer",
+            "1",
+            "webserver",
+            "run",
+            "--host",
+            "0.0.0.0",
+            "--port",
+            "7788",
+        ],
     )
 
     assert sec_result.exit_code == 0
     assert "sec_ts:   123" in sec_result.output
     assert "sec_code: SEC456" in sec_result.output
     assert run_result.exit_code == 0
-    assert webserver_calls == [
-        (fake_config, 1, "0.0.0.0", 7788, True, {"pppp_dump": "trace.log"})
-    ]
+    assert webserver_calls == [(fake_config, 1, "0.0.0.0", 7788, True, {"pppp_dump": "trace.log"})]
 
 
 def test_webserver_run_forwards_mqtt_ca_cert_when_configured(monkeypatch, tmp_path):
@@ -334,6 +355,7 @@ def test_config_password_commands_validate_generate_and_remove(monkeypatch):
 
 class FakeConfigContext:
     """Minimal config manager for testing mqtt_open/pppp_open bounds checks."""
+
     def __init__(self, printers):
         self._printers = printers
 
@@ -352,16 +374,20 @@ class FakeConfigContext:
 
 def test_mqtt_open_raises_on_invalid_printer_index():
     import cli.mqtt
+
     config = FakeConfigContext(printers=[])
     import pytest
+
     with pytest.raises(ValueError, match="out of range"):
         cli.mqtt.mqtt_open(config, printer_index=0, insecure=False)
 
 
 def test_pppp_open_raises_on_invalid_printer_index():
     import cli.pppp
+
     config = FakeConfigContext(printers=[])
     import pytest
+
     with pytest.raises(ValueError, match="out of range"):
         cli.pppp.pppp_open(config, printer_index=0)
 
@@ -370,16 +396,20 @@ def test_mqtt_open_raises_on_negative_printer_index():
     """Negative indices must not silently select the last printer via
     Python's negative indexing."""
     import cli.mqtt
+
     config = FakeConfigContext(printers=[SimpleNamespace(name="p0"), SimpleNamespace(name="p1")])
     import pytest
+
     with pytest.raises(ValueError, match="out of range"):
         cli.mqtt.mqtt_open(config, printer_index=-1, insecure=False)
 
 
 def test_pppp_open_raises_on_negative_printer_index():
     import cli.pppp
+
     config = FakeConfigContext(printers=[SimpleNamespace(name="p0"), SimpleNamespace(name="p1")])
     import pytest
+
     with pytest.raises(ValueError, match="out of range"):
         cli.pppp.pppp_open(config, printer_index=-1)
 

@@ -59,7 +59,10 @@ def test_config_import_handles_invalid_login_and_api_errors(monkeypatch):
         config_import(login_file, object())
 
     valid_login = SimpleNamespace(stream=io.BytesIO(b'{"data": {"auth_token": "x"}}'))
-    monkeypatch.setattr("web.config.cli.config.import_config_from_server", lambda config, data, insecure: (_ for _ in ()).throw(APIError("boom")))
+    monkeypatch.setattr(
+        "web.config.cli.config.import_config_from_server",
+        lambda config, data, insecure: (_ for _ in ()).throw(APIError("boom")),
+    )
 
     with pytest.raises(ConfigImportError, match="auth token might be expired"):
         config_import(valid_login, object())
@@ -87,7 +90,9 @@ def test_config_login_handles_captcha_and_success(monkeypatch):
         "captcha required",
         json={"data": {"captcha_id": "cap-1", "item": "img-data"}},
     )
-    monkeypatch.setattr("web.config.cli.config.fetch_config_by_login", lambda *args, **kwargs: (_ for _ in ()).throw(captcha_error))
+    monkeypatch.setattr(
+        "web.config.cli.config.fetch_config_by_login", lambda *args, **kwargs: (_ for _ in ()).throw(captcha_error)
+    )
 
     with pytest.raises(ConfigImportError) as excinfo:
         config_login("user@example.com", "pw", "DE", None, None, object())
@@ -120,7 +125,9 @@ def test_web_platform_autodetect_prefers_vms_userinfo_cache(tmp_path, monkeypatc
     )
     monkeypatch.setattr("web.platform.os.path.isdir", lambda value: Path(value) == leveldb_dir)
     monkeypatch.setattr("web.platform.os.path.isfile", lambda value: Path(value) in {wrong, right})
-    monkeypatch.setattr("web.platform.os.listdir", lambda value: ["000001.ldb", "000005.ldb"] if Path(value) == leveldb_dir else [])
+    monkeypatch.setattr(
+        "web.platform.os.listdir", lambda value: ["000001.ldb", "000005.ldb"] if Path(value) == leveldb_dir else []
+    )
 
     detected = web_platform.autodetect_login_path()
 
@@ -142,7 +149,9 @@ def test_web_platform_autodetect_prefers_newer_userinfo_cache(tmp_path, monkeypa
     )
     monkeypatch.setattr("web.platform.os.path.isdir", lambda value: Path(value) == leveldb_dir)
     monkeypatch.setattr("web.platform.os.path.isfile", lambda value: Path(value) in {older, newer})
-    monkeypatch.setattr("web.platform.os.listdir", lambda value: ["000005.ldb", "000123.ldb"] if Path(value) == leveldb_dir else [])
+    monkeypatch.setattr(
+        "web.platform.os.listdir", lambda value: ["000005.ldb", "000123.ldb"] if Path(value) == leveldb_dir else []
+    )
 
     detected = web_platform.autodetect_login_path()
 
@@ -170,7 +179,9 @@ def test_filetransfer_notify_apprise_upload():
 
     svc._notify_apprise_upload("cube.gcode", 2048, True)
 
-    assert calls == [("gcode_uploaded", {"filename": "cube.gcode", "size": "2.0 KB", "size_bytes": 2048, "start_print": True})]
+    assert calls == [
+        ("gcode_uploaded", {"filename": "cube.gcode", "size": "2.0 KB", "size_bytes": 2048, "start_print": True})
+    ]
 
 
 def test_filetransfer_send_file_happy_path(monkeypatch):
@@ -179,11 +190,15 @@ def test_filetransfer_send_file_happy_path(monkeypatch):
     notifications = []
     apprise_calls = []
     svc._notify_upload = lambda payload: notifications.append(payload)
-    svc._notify_apprise_upload = lambda filename, size_bytes, start_print, printer_index=None: apprise_calls.append((filename, size_bytes, start_print))
+    svc._notify_apprise_upload = lambda filename, size_bytes, start_print, printer_index=None: apprise_calls.append(
+        (filename, size_bytes, start_print)
+    )
 
     mqtt = SimpleNamespace(
         set_gcode_layer_count=lambda count: notifications.append({"layer_count": count}),
-        mark_pending_print_start=lambda filename, task_id=None: notifications.append({"pending_start": filename, "task_id": task_id}),
+        mark_pending_print_start=lambda filename, task_id=None: notifications.append(
+            {"pending_start": filename, "task_id": task_id}
+        ),
     )
     old_svc = app.svc
     old_config = app.config.get("config")
@@ -222,9 +237,17 @@ def test_filetransfer_send_file_happy_path(monkeypatch):
         app.config["pppp_dump"] = old_pppp_dump
 
     assert send_calls and send_calls[0][0] == "cube.gcode"
-    assert any(item.get("status") == "start" and item.get("start_print") is True for item in notifications if isinstance(item, dict))
+    assert any(
+        item.get("status") == "start" and item.get("start_print") is True
+        for item in notifications
+        if isinstance(item, dict)
+    )
     assert any(item.get("layer_count") == 12 for item in notifications if isinstance(item, dict))
-    assert any(item.get("status") == "done" and item.get("start_print") is True for item in notifications if isinstance(item, dict))
+    assert any(
+        item.get("status") == "done" and item.get("start_print") is True
+        for item in notifications
+        if isinstance(item, dict)
+    )
     assert any(item.get("print_started") is True for item in notifications if isinstance(item, dict))
     assert any(item.get("pending_start") == "cube.gcode" for item in notifications if isinstance(item, dict))
     assert any(item.get("stopped") is True for item in notifications if isinstance(item, dict))

@@ -16,7 +16,7 @@ log = logging.getLogger(__name__)
 _TEXT_FIELDS = {"name", "brand", "notes", "material", "color", "seam_position"}
 
 # M-1 equivalent: precompile XSS-strip regex at module load time.
-_SANITIZE_RE = re.compile(r'<[^>]{0,1000}>')
+_SANITIZE_RE = re.compile(r"<[^>]{0,1000}>")
 
 # Schema version — bump when adding columns or new indexes.
 _CURRENT_SCHEMA_VERSION = 2
@@ -30,7 +30,7 @@ def _sanitize_text(value):
     The UI escapes on output as well; this is defence in depth.
     """
     if isinstance(value, str):
-        return _SANITIZE_RE.sub('', value).replace("<", "").replace(">", "")
+        return _SANITIZE_RE.sub("", value).replace("<", "").replace(">", "")
     return value
 
 
@@ -148,26 +148,26 @@ CREATE TABLE IF NOT EXISTS filaments (
 # New columns added after initial release — used for ALTER TABLE migration.
 _MIGRATION_COLUMNS = [
     ("nozzle_temp_first_layer", "INTEGER DEFAULT 225"),
-    ("bed_temp_other_layer",    "INTEGER DEFAULT 60"),
-    ("bed_temp_first_layer",    "INTEGER DEFAULT 65"),
-    ("flow_rate",               "REAL DEFAULT 1.0"),
-    ("cooling_min_fan_speed",   "INTEGER DEFAULT 0"),
-    ("cooling_max_fan_speed",   "INTEGER DEFAULT 100"),
-    ("seam_position",           "TEXT DEFAULT 'aligned'"),
-    ("seam_gap",                "REAL DEFAULT 0.0"),
-    ("scarf_enabled",           "INTEGER DEFAULT 0"),
-    ("scarf_conditional",       "INTEGER DEFAULT 0"),
-    ("scarf_angle_threshold",   "INTEGER DEFAULT 155"),
-    ("scarf_length",            "REAL DEFAULT 20.0"),
-    ("scarf_steps",             "INTEGER DEFAULT 10"),
-    ("scarf_speed",             "INTEGER DEFAULT 100"),
-    ("retract_length",          "REAL DEFAULT 0.8"),
-    ("retract_speed",           "INTEGER DEFAULT 45"),
-    ("retract_lift_z",          "REAL DEFAULT 0.0"),
-    ("wipe_enabled",            "INTEGER DEFAULT 0"),
-    ("wipe_distance",           "REAL DEFAULT 1.5"),
-    ("wipe_speed",              "INTEGER DEFAULT 40"),
-    ("wipe_retract_before",     "INTEGER DEFAULT 0"),
+    ("bed_temp_other_layer", "INTEGER DEFAULT 60"),
+    ("bed_temp_first_layer", "INTEGER DEFAULT 65"),
+    ("flow_rate", "REAL DEFAULT 1.0"),
+    ("cooling_min_fan_speed", "INTEGER DEFAULT 0"),
+    ("cooling_max_fan_speed", "INTEGER DEFAULT 100"),
+    ("seam_position", "TEXT DEFAULT 'aligned'"),
+    ("seam_gap", "REAL DEFAULT 0.0"),
+    ("scarf_enabled", "INTEGER DEFAULT 0"),
+    ("scarf_conditional", "INTEGER DEFAULT 0"),
+    ("scarf_angle_threshold", "INTEGER DEFAULT 155"),
+    ("scarf_length", "REAL DEFAULT 20.0"),
+    ("scarf_steps", "INTEGER DEFAULT 10"),
+    ("scarf_speed", "INTEGER DEFAULT 100"),
+    ("retract_length", "REAL DEFAULT 0.8"),
+    ("retract_speed", "INTEGER DEFAULT 45"),
+    ("retract_lift_z", "REAL DEFAULT 0.0"),
+    ("wipe_enabled", "INTEGER DEFAULT 0"),
+    ("wipe_distance", "REAL DEFAULT 1.5"),
+    ("wipe_speed", "INTEGER DEFAULT 40"),
+    ("wipe_retract_before", "INTEGER DEFAULT 0"),
 ]
 
 _DEFAULTS = [
@@ -504,18 +504,39 @@ _ANKERMAKE_DEFAULTS = [
 _DEFAULTS += _ANKERMAKE_DEFAULTS
 
 _FIELDS = [
-    "name", "brand", "material", "color",
-    "nozzle_temp_other_layer", "nozzle_temp_first_layer",
-    "bed_temp_other_layer", "bed_temp_first_layer",
-    "flow_rate", "filament_diameter",
-    "pressure_advance", "max_volumetric_speed",
-    "travel_speed", "perimeter_speed", "infill_speed",
-    "cooling_enabled", "cooling_min_fan_speed", "cooling_max_fan_speed",
-    "seam_position", "seam_gap",
-    "scarf_enabled", "scarf_conditional", "scarf_angle_threshold",
-    "scarf_length", "scarf_steps", "scarf_speed",
-    "retract_length", "retract_speed", "retract_lift_z",
-    "wipe_enabled", "wipe_distance", "wipe_speed", "wipe_retract_before",
+    "name",
+    "brand",
+    "material",
+    "color",
+    "nozzle_temp_other_layer",
+    "nozzle_temp_first_layer",
+    "bed_temp_other_layer",
+    "bed_temp_first_layer",
+    "flow_rate",
+    "filament_diameter",
+    "pressure_advance",
+    "max_volumetric_speed",
+    "travel_speed",
+    "perimeter_speed",
+    "infill_speed",
+    "cooling_enabled",
+    "cooling_min_fan_speed",
+    "cooling_max_fan_speed",
+    "seam_position",
+    "seam_gap",
+    "scarf_enabled",
+    "scarf_conditional",
+    "scarf_angle_threshold",
+    "scarf_length",
+    "scarf_steps",
+    "scarf_speed",
+    "retract_length",
+    "retract_speed",
+    "retract_lift_z",
+    "wipe_enabled",
+    "wipe_distance",
+    "wipe_speed",
+    "wipe_retract_before",
     "notes",
 ]
 
@@ -627,13 +648,11 @@ class FilamentStore:
             # Rename legacy columns if they exist (SQLite >= 3.25.0)
             _renames = [
                 ("nozzle_temp", "nozzle_temp_other_layer"),
-                ("bed_temp",    "bed_temp_other_layer"),
+                ("bed_temp", "bed_temp_other_layer"),
             ]
             for old_col, new_col in _renames:
                 try:
-                    conn.execute(
-                        f"ALTER TABLE filaments RENAME COLUMN {old_col} TO {new_col}"
-                    )
+                    conn.execute(f"ALTER TABLE filaments RENAME COLUMN {old_col} TO {new_col}")
                     log.info("Filament store: renamed column %s -> %s", old_col, new_col)
                 except sqlite3.OperationalError:
                     # Column doesn't exist (already renamed) or SQLite too old — skip
@@ -647,16 +666,11 @@ class FilamentStore:
                     )
 
             # Add any missing new columns
-            existing = {
-                row[1]
-                for row in conn.execute("PRAGMA table_info(filaments)").fetchall()
-            }
+            existing = {row[1] for row in conn.execute("PRAGMA table_info(filaments)").fetchall()}
             for col_name, col_def in _MIGRATION_COLUMNS:
                 if col_name not in existing:
                     try:
-                        conn.execute(
-                            f"ALTER TABLE filaments ADD COLUMN {col_name} {col_def}"
-                        )
+                        conn.execute(f"ALTER TABLE filaments ADD COLUMN {col_name} {col_def}")
                         log.info("Filament store: added column %s", col_name)
                     except Exception as exc:
                         log.warning("Filament store: could not add column %s: %s", col_name, exc)
@@ -693,18 +707,14 @@ class FilamentStore:
         """Return all filament profiles as list of dicts, ordered by id."""
         with self._lock:
             with self._connect() as conn:
-                rows = conn.execute(
-                    "SELECT * FROM filaments ORDER BY id ASC"
-                ).fetchall()
+                rows = conn.execute("SELECT * FROM filaments ORDER BY id ASC").fetchall()
                 return [dict(r) for r in rows]
 
     def get(self, profile_id):
         """Return a single profile dict or None."""
         with self._lock:
             with self._connect() as conn:
-                row = conn.execute(
-                    "SELECT * FROM filaments WHERE id = ?", (profile_id,)
-                ).fetchone()
+                row = conn.execute("SELECT * FROM filaments WHERE id = ?", (profile_id,)).fetchone()
                 return dict(row) if row else None
 
     def create(self, data):
@@ -730,9 +740,7 @@ class FilamentStore:
                     f"INSERT INTO filaments ({cols}) VALUES ({placeholders})",
                     list(safe.values()),
                 )
-                row = conn.execute(
-                    "SELECT * FROM filaments WHERE id = ?", (cur.lastrowid,)
-                ).fetchone()
+                row = conn.execute("SELECT * FROM filaments WHERE id = ?", (cur.lastrowid,)).fetchone()
                 return dict(row)
 
     def update(self, profile_id, data):
@@ -760,18 +768,14 @@ class FilamentStore:
                     f"UPDATE filaments SET {assignments} WHERE id = ?",
                     list(safe.values()) + [profile_id],
                 )
-                row = conn.execute(
-                    "SELECT * FROM filaments WHERE id = ?", (profile_id,)
-                ).fetchone()
+                row = conn.execute("SELECT * FROM filaments WHERE id = ?", (profile_id,)).fetchone()
                 return dict(row) if row else None
 
     def delete(self, profile_id):
         """Delete a profile. Returns True if deleted, False if not found."""
         with self._lock:
             with self._connect() as conn:
-                cur = conn.execute(
-                    "DELETE FROM filaments WHERE id = ?", (profile_id,)
-                )
+                cur = conn.execute("DELETE FROM filaments WHERE id = ?", (profile_id,))
                 return cur.rowcount > 0
 
     def duplicate(self, profile_id):

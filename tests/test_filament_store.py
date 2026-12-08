@@ -22,13 +22,15 @@ def test_filament_store_seeds_defaults(tmp_path):
 def test_filament_store_create_update_duplicate_and_delete(tmp_path):
     store = FilamentStore(tmp_path / "filaments.db")
 
-    created = store.create({
-        "name": "My <b>PLA</b>",
-        "brand": "<script>Bad</script>Brand",
-        "material": "PLA",
-        "notes": "safe <i>note</i>",
-        "nozzle_temp_other_layer": 215,
-    })
+    created = store.create(
+        {
+            "name": "My <b>PLA</b>",
+            "brand": "<script>Bad</script>Brand",
+            "material": "PLA",
+            "notes": "safe <i>note</i>",
+            "nozzle_temp_other_layer": 215,
+        }
+    )
 
     assert created["name"] == "My PLA"
     assert created["brand"] == "BadBrand"

@@ -12,10 +12,24 @@ from socket import AF_INET
 from dataclasses import dataclass
 
 from libflagship.cyclic import CyclicU16
-from libflagship.pppp import Type, \
-    PktDrw, PktDrwAck, PktClose, PktSessionReady, PktAliveAck, PktDevLgnAckCrc, \
-    PktHelloAck, PktP2pRdyAck, PktP2pRdy, PktLanSearch, \
-    Host, Message, Xzyh, Aabb, FileTransferReply
+from libflagship.pppp import (
+    Type,
+    PktDrw,
+    PktDrwAck,
+    PktClose,
+    PktSessionReady,
+    PktAliveAck,
+    PktDevLgnAckCrc,
+    PktHelloAck,
+    PktP2pRdyAck,
+    PktP2pRdy,
+    PktLanSearch,
+    Host,
+    Message,
+    Xzyh,
+    Aabb,
+    FileTransferReply,
+)
 
 
 PPPP_LAN_PORT = 32108
@@ -42,18 +56,13 @@ def parse_pppp_local_port_range(value):
         return None
     parts = text.split("-")
     if len(parts) != 2 or not all(part.isascii() and part.isdigit() and len(part) <= 5 for part in parts):
-        raise ValueError(
-            f"{PPPP_LOCAL_PORT_RANGE_ENV} must be LOW-HIGH, e.g. 32109-32140 (got {value!r})"
-        )
+        raise ValueError(f"{PPPP_LOCAL_PORT_RANGE_ENV} must be LOW-HIGH, e.g. 32109-32140 (got {value!r})")
     low, high = int(parts[0]), int(parts[1])
     if not 1024 <= low <= high <= 65535:
-        raise ValueError(
-            f"{PPPP_LOCAL_PORT_RANGE_ENV} needs 1024 <= LOW <= HIGH <= 65535 (got {value!r})"
-        )
+        raise ValueError(f"{PPPP_LOCAL_PORT_RANGE_ENV} needs 1024 <= LOW <= HIGH <= 65535 (got {value!r})")
     if low <= PPPP_LAN_PORT <= high:
         raise ValueError(
-            f"{PPPP_LOCAL_PORT_RANGE_ENV} must not include the printer LAN port "
-            f"{PPPP_LAN_PORT} (got {value!r})"
+            f"{PPPP_LOCAL_PORT_RANGE_ENV} must not include the printer LAN port {PPPP_LAN_PORT} (got {value!r})"
         )
     return low, high
 
@@ -64,7 +73,7 @@ def _bind_in_range(sock, port_range):
     low, high = port_range
     for port in range(low, high + 1):
         try:
-            sock.bind(('', port))
+            sock.bind(("", port))
             return
         except OSError as e:
             if e.errno != errno.EADDRINUSE:
@@ -110,13 +119,13 @@ def _configure_udp_socket(sock, *, broadcast=False, local_port=None):
 
     if local_port is not None:
         try:
-            sock.bind(('', local_port))
+            sock.bind(("", local_port))
         except OSError as e:
             import errno
+
             if e.errno == errno.EADDRINUSE:
                 raise RuntimeError(
-                    f"PPPP local port {local_port} already in use — "
-                    "is another ankerctl instance running?"
+                    f"PPPP local port {local_port} already in use — is another ankerctl instance running?"
                 ) from e
             raise
 
@@ -124,7 +133,6 @@ def _configure_udp_socket(sock, *, broadcast=False, local_port=None):
 
 
 class PPPPError(Exception):
-
     def __init__(self, err, message):
         self.err = err
         super().__init__(message)
@@ -168,7 +176,7 @@ class FileUploadInfo:
             user_name=user_name,
             user_id=user_id,
             machine_id=machine_id,
-            type=type
+            type=type,
         )
 
     def __str__(self):
@@ -179,7 +187,6 @@ class FileUploadInfo:
 
 
 class Wire:
-
     def __init__(self):
         self.buf = bytearray()
         self._cond = Condition()
@@ -225,7 +232,6 @@ class Wire:
 
 
 class Channel:
-
     def __init__(self, index, max_in_flight=64, max_age_warn=128):
         self.index = index
         self.rxqueue = {}
@@ -415,14 +421,13 @@ class Channel:
 
 
 class PPPPState(Enum):
-    Idle         = 1
-    Connecting   = 2
-    Connected    = 3
+    Idle = 1
+    Connecting = 2
+    Connected = 3
     Disconnected = 4
 
 
 class AnkerPPPPBaseApi(Thread):
-
     def __init__(self, sock, duid, addr=None):
         super().__init__()
         self.sock = sock
@@ -525,10 +530,7 @@ class AnkerPPPPBaseApi(Thread):
         if msg.type == Type.CLOSE:
             now = time.monotonic()
             self._remote_close_count += 1
-            if (
-                self._remote_close_count == 1
-                or (now - self._remote_close_log_at) >= _REMOTE_CLOSE_LOG_COOLDOWN
-            ):
+            if self._remote_close_count == 1 or (now - self._remote_close_log_at) >= _REMOTE_CLOSE_LOG_COOLDOWN:
                 self._remote_close_log_at = now
                 suffix = ""
                 if self._remote_close_count > 1:
@@ -549,10 +551,13 @@ class AnkerPPPPBaseApi(Thread):
                 max_handles=5,
                 active_handles=1,
                 startup_ticks=0,
-                b1=1, b2=0, b3=1, b4=0,
+                b1=1,
+                b2=0,
+                b3=1,
+                b4=0,
                 addr_local=Host(afam=AF_INET, addr="0.0.0.0", port=0),
                 addr_wan=Host(afam=AF_INET, addr="0.0.0.0", port=0),
-                addr_relay=Host(afam=AF_INET, addr="0.0.0.0", port=0)
+                addr_relay=Host(afam=AF_INET, addr="0.0.0.0", port=0),
             )
 
             # self.send(pkt)
@@ -638,18 +643,13 @@ class AnkerPPPPBaseApi(Thread):
             unk1=unk1,
             sign_code=sign_code,
             unk3=unk3,
-            dev_type=dev_type
+            dev_type=dev_type,
         )
 
         return self.chans[chan].write(xzyh.pack(), block=block, timeout=timeout)
 
     def send_aabb(self, data, sn=0, pos=0, frametype=0, chan=1, block=True, timeout=None):
-        aabb = Aabb(
-            frametype=frametype,
-            sn=sn,
-            pos=pos,
-            len=len(data)
-        )
+        aabb = Aabb(frametype=frametype, sn=sn, pos=pos, len=len(data))
 
         return self.chans[chan].write(aabb.pack_with_crc(data), block=block, timeout=timeout)
 
@@ -658,7 +658,6 @@ class AnkerPPPPBaseApi(Thread):
 
 
 class AnkerPPPPApi(AnkerPPPPBaseApi):
-
     def __init__(self, sock, duid, addr=None):
         super().__init__(sock, duid, addr)
         self.daemon = True
@@ -712,7 +711,6 @@ class AnkerPPPPApi(AnkerPPPPBaseApi):
 
 
 class AnkerPPPPAsyncApi(AnkerPPPPBaseApi):
-
     def poll(self, timeout=None):
         msg = None
         try:

@@ -50,9 +50,11 @@ class Environment:
 
     def load_config(self, required=True):
         with self.config.open() as config:
-            if not getattr(config, 'printers', False):
-                msg = "No printers found in config. Please upload configuration " \
+            if not getattr(config, "printers", False):
+                msg = (
+                    "No printers found in config. Please upload configuration "
                     "using the webserver or 'ankerctl.py config import'"
+                )
                 if required:
                     log.critical(msg)
                 else:
@@ -74,8 +76,13 @@ pass_env = click.make_pass_decorator(Environment)
 
 
 @click.group(context_settings=dict(help_option_names=["-h", "--help"]))
-@click.option("--pppp-dump", required=False, metavar="<file.log>", type=click.Path(),
-              help="Enable logging of PPPP data to <file.log>")
+@click.option(
+    "--pppp-dump",
+    required=False,
+    metavar="<file.log>",
+    type=click.Path(),
+    help="Enable logging of PPPP data to <file.log>",
+)
 @click.option("--insecure", "-k", is_flag=True, help="Disable TLS certificate validation")
 @click.option(
     "--mqtt-ca-cert",
@@ -86,7 +93,13 @@ pass_env = click.make_pass_decorator(Environment)
 )
 @click.option("--verbose", "-v", count=True, help="Increase verbosity")
 @click.option("--quiet", "-q", count=True, help="Decrease verbosity")
-@click.option("--printer", "-p", type=click.IntRange(min=0), default=environ.get('PRINTER_INDEX') or 0, help="Select printer number")
+@click.option(
+    "--printer",
+    "-p",
+    type=click.IntRange(min=0),
+    default=environ.get("PRINTER_INDEX") or 0,
+    help="Select printer number",
+)
 @click.pass_context
 def main(ctx, pppp_dump, insecure, mqtt_ca_cert, verbose, quiet, printer):
     ctx.ensure_object(Environment)
@@ -98,7 +111,7 @@ def main(ctx, pppp_dump, insecure, mqtt_ca_cert, verbose, quiet, printer):
         0: logging.INFO,
         1: logging.DEBUG,
     }
-    env.config   = cli.config.configmgr()
+    env.config = cli.config.configmgr()
     env.insecure = insecure
     env.mqtt_ca_cert = mqtt_ca_cert
     env.level = max(-3, min(verbose - quiet, 1))
@@ -106,17 +119,18 @@ def main(ctx, pppp_dump, insecure, mqtt_ca_cert, verbose, quiet, printer):
 
     if env.mqtt_ca_cert is not None:
         environ[cli.model.MQTT_CA_CERT_ENVVAR] = env.mqtt_ca_cert
-    
+
     import os
+
     log_dir = environ.get("ANKERCTL_LOG_DIR", "/logs" if os.path.isdir("/logs") else None)
     cli.logfmt.setup_logging(levels[env.level], log_dir=log_dir)
 
-
     if insecure:
         import urllib3
+
         urllib3.disable_warnings()
-        log.warning('[Not Verifying Certificates]')
-        log.warning('This is insecure and should not be used in production environments.')
+        log.warning("[Not Verifying Certificates]")
+        log.warning("This is insecure and should not be used in production environments.")
         log.warning('It is recommended to run without "-k/--insecure".')
 
     if ctx.invoked_subcommand not in {"http", "config"}:
@@ -170,7 +184,7 @@ def mqtt_monitor(env, command_topics, sniff_topics):
             try:
                 name = MqttMsgType(cmdtype).name
                 if name.startswith("ZZ_MQTT_CMD_"):
-                    name = name[len("ZZ_MQTT_CMD_"):].lower()
+                    name = name[len("ZZ_MQTT_CMD_") :].lower()
             except Exception:
                 name = "unknown"
             print(f"  [{cmdtype:4}] {name:20} {payload}")
@@ -290,22 +304,23 @@ def mqtt_rename_printer(env, newname):
 
     client = cli.mqtt.mqtt_open(env.config, env.printer_index, env.insecure, env.mqtt_ca_cert)
 
-    cmd = {
-        "commandType": MqttMsgType.ZZ_MQTT_CMD_DEVICE_NAME_SET,
-        "devName": newname
-    }
+    cmd = {"commandType": MqttMsgType.ZZ_MQTT_CMD_DEVICE_NAME_SET, "devName": newname}
 
     cli.mqtt.mqtt_command(client, cmd)
 
 
 @mqtt.command("gcode-dump")
 @click.argument("gcode", required=True)
-@click.option("--window", "-w", default=3.0, show_default=True,
-              help="Seconds to keep collecting after first response")
-@click.option("--drain", "-d", default=0, show_default=True,
-              help="After main response, send this many M114 drain probes to read "
-                   "accumulated ring-buffer output. Useful for long commands like "
-                   "M503 when no print is running.")
+@click.option("--window", "-w", default=3.0, show_default=True, help="Seconds to keep collecting after first response")
+@click.option(
+    "--drain",
+    "-d",
+    default=0,
+    show_default=True,
+    help="After main response, send this many M114 drain probes to read "
+    "accumulated ring-buffer output. Useful for long commands like "
+    "M503 when no print is running.",
+)
 @pass_env
 def mqtt_gcode_dump(env, gcode, window, drain):
     """
@@ -335,6 +350,7 @@ def mqtt_gcode_dump(env, gcode, window, drain):
 
     # Drain probes — each M114 flushes the current ring-buffer snapshot
     import time
+
     for probe_num in range(drain):
         time.sleep(0.3)
         probe_msgs = cli.mqtt.mqtt_gcode_dump(client, "M114", collect_window=1.0)
@@ -385,7 +401,8 @@ def mqtt_gcode(env):
 
 
 @main.group("pppp", help="Low-level pppp api access")
-def pppp(): pass
+def pppp():
+    pass
 
 
 @pppp.command("lan-search")
@@ -409,8 +426,9 @@ def pppp_lan_search(env):
 @pppp.command("print-file")
 @click.argument("file", required=True, type=click.File("rb"), metavar="<file>")
 @click.option("--no-act", "-n", is_flag=True, help="Test upload only (do not print)")
-@click.option("--upload-rate-mbps", type=int, default=None,
-              help="Upload rate limit in Mbps (choices: 5, 10, 25, 50, 100)")
+@click.option(
+    "--upload-rate-mbps", type=int, default=None, help="Upload rate limit in Mbps (choices: 5, 10, 25, 50, 100)"
+)
 @pass_env
 def pppp_print_file(env, file, no_act, upload_rate_mbps):
     """
@@ -452,8 +470,9 @@ def pppp_print_file(env, file, no_act, upload_rate_mbps):
 
 @pppp.command("capture-video")
 @click.argument("file", required=True, type=click.File("wb"), metavar="<output.h264>")
-@click.option("--max-size", "-m", required=True, type=cli.util.FileSizeType(),
-              help="Stop capture at this size (kb, mb, gb, etc)")
+@click.option(
+    "--max-size", "-m", required=True, type=cli.util.FileSizeType(), help="Stop capture at this size (kb, mb, gb, etc)"
+)
 @pass_env
 def pppp_capture_video(env, file, max_size):
     """
@@ -489,7 +508,8 @@ def pppp_capture_video(env, file, max_size):
 
 
 @main.group("http", help="Low-level http api access")
-def http(): pass
+def http():
+    pass
 
 
 @http.command("calc-check-code")
@@ -531,35 +551,37 @@ def _find_login_file():
 
     useros = platform.system()
 
-    darfileloc = path.expanduser('~/Library/Application Support/AnkerMake/AnkerMake_64bit_fp/login.json')
+    darfileloc = path.expanduser("~/Library/Application Support/AnkerMake/AnkerMake_64bit_fp/login.json")
     winfilelocs = []
 
-    leveldb_dir = path.expandvars(r'%LOCALAPPDATA%\eufyMake Studio Profile\EBWebView\Default\Local Storage\leveldb')
+    leveldb_dir = path.expandvars(r"%LOCALAPPDATA%\eufyMake Studio Profile\EBWebView\Default\Local Storage\leveldb")
     if path.isdir(leveldb_dir):
         for name in sorted(os.listdir(leveldb_dir), reverse=True):
-            if name.lower().endswith(('.ldb', '.log')):
+            if name.lower().endswith((".ldb", ".log")):
                 winfilelocs.append(path.join(leveldb_dir, name))
 
-    winfilelocs.extend([
-        path.expandvars(r'%APPDATA%\eufyMake Studio Profile\cache\offline\user_info'),
-        path.expandvars(r'%LOCALAPPDATA%\Ankermake\AnkerMake_64bit_fp\login.json'),
-        path.expandvars(r'%LOCALAPPDATA%\Ankermake\login.json'),
-    ])
+    winfilelocs.extend(
+        [
+            path.expandvars(r"%APPDATA%\eufyMake Studio Profile\cache\offline\user_info"),
+            path.expandvars(r"%LOCALAPPDATA%\Ankermake\AnkerMake_64bit_fp\login.json"),
+            path.expandvars(r"%LOCALAPPDATA%\Ankermake\login.json"),
+        ]
+    )
 
     try:
-        if useros == 'Darwin':
-            return open(darfileloc, 'rb')
-        elif useros == 'Windows':
+        if useros == "Darwin":
+            return open(darfileloc, "rb")
+        elif useros == "Windows":
             for winfileloc in winfilelocs:
                 if path.isfile(winfileloc):
                     try:
-                        with open(winfileloc, 'rb') as probe:
-                            if winfileloc.lower().endswith(('.ldb', '.log')):
+                        with open(winfileloc, "rb") as probe:
+                            if winfileloc.lower().endswith((".ldb", ".log")):
                                 if not libflagship.logincache.has_webview_session_marker(probe.read()):
                                     continue
                     except OSError:
                         continue
-                    return open(winfileloc, 'rb')
+                    return open(winfileloc, "rb")
             raise FileNotFoundError
         else:
             log.critical("This platform does not support autodetection. Please specify file location")
@@ -696,10 +718,7 @@ def config_login(env, country, email, password):
             if E.json and "data" in E.json:
                 data = E.json["data"]
                 if "captcha_id" in data:
-                    captcha = {
-                        "id": data["captcha_id"],
-                        "img": data["item"]
-                    }
+                    captcha = {"id": data["captcha_id"], "img": data["item"]}
 
         if captcha["id"]:
             log.warning("Login requires solving a captcha")
@@ -747,7 +766,7 @@ def config_show(env):
             print(f"    printer:   {i}")
             print(f"    id:        {p.id}")
             print(f"    name:      {p.name}")
-            print(f"    duid:      {p.p2p_duid}") # Printer Serial Number
+            print(f"    duid:      {p.p2p_duid}")  # Printer Serial Number
             print(f"    sn:        {p.sn}")
             print(f"    model:     {p.model}")
             print(f"    created:   {p.create_time}")
@@ -801,11 +820,12 @@ def webserver(env):
 
 
 @webserver.command("run", help="Run ankerctl webserver")
-@click.option("--host", default='127.0.0.1', envvar="FLASK_HOST", help="Network interface to bind to")
+@click.option("--host", default="127.0.0.1", envvar="FLASK_HOST", help="Network interface to bind to")
 @click.option("--port", default=4470, envvar="FLASK_PORT", help="Port to bind to")
 @pass_env
 def webserver_run(env, host, port):
     import web
+
     kwargs = {
         "pppp_dump": env.pppp_dump,
     }

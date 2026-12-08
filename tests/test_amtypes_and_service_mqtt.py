@@ -32,7 +32,10 @@ def test_mqtt_queue_progress_and_extractors():
     assert MqttQueue._normalize_progress(150, max_value=200) == 75
     assert queue._extract_progress({"nested": {"progress": 80}}) == 40
     assert MqttQueue._extract_filename({"fileName": " cube.gcode "}) == "cube.gcode"
-    assert MqttQueue._extract_preview_url({"previewUrl": "https://example.test/preview.jpg"}) == "https://example.test/preview.jpg"
+    assert (
+        MqttQueue._extract_preview_url({"previewUrl": "https://example.test/preview.jpg"})
+        == "https://example.test/preview.jpg"
+    )
     assert MqttQueue._extract_failure_reason({"status": "Print Failed"}) == "Print Failed"
     assert MqttQueue._extract_task_id({"taskId": " task-1 "}) == "task-1"
     assert MqttQueue._extract_status_text({"printStatus": " FINISHED "}) == "finished"
@@ -45,10 +48,12 @@ def test_mqtt_queue_z_offset_update_and_state():
     queue._z_offset_seq = 0
     queue._z_offset_cond = threading.Condition()
 
-    queue._handle_z_offset_update({
-        "commandType": MqttMsgType.ZZ_MQTT_CMD_Z_AXIS_RECOUP.value,
-        "value": 37,
-    })
+    queue._handle_z_offset_update(
+        {
+            "commandType": MqttMsgType.ZZ_MQTT_CMD_Z_AXIS_RECOUP.value,
+            "value": 37,
+        }
+    )
     state = queue.get_z_offset_state()
 
     assert state["available"] is True

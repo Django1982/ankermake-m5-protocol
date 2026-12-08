@@ -120,7 +120,7 @@ class TestServiceCrashRecovery:
 class TestMQTTServiceRecovery:
     """Test MqttQueue service recovery scenarios"""
 
-    @patch('web.service.mqtt.MqttQueue')
+    @patch("web.service.mqtt.MqttQueue")
     def test_mqtt_crash_during_print_preserves_state(self, mock_mqtt_class):
         """MqttQueue crash during print preserves print state"""
         mock_mqtt = MagicMock()
@@ -194,7 +194,7 @@ class TestDatabaseCorruptionRecovery:
 class TestPartialUploadRecovery:
     """Test file upload recovery after interruption"""
 
-    @patch('web.service.filetransfer.FileTransferService')
+    @patch("web.service.filetransfer.FileTransferService")
     def test_partial_upload_cleanup_on_failure(self, mock_fts):
         """Partial upload cleans up temp files on network failure"""
         # Simulate upload interrupted at 50%
@@ -211,7 +211,7 @@ class TestPartialUploadRecovery:
 class TestServiceDependencyFailure:
     """Test service behavior when dependencies fail"""
 
-    @patch('web.service.pppp.PPPPService')
+    @patch("web.service.pppp.PPPPService")
     def test_pppp_offline_video_service_handles_gracefully(self, mock_pppp):
         """VideoQueue handles PPPP service being offline"""
         from web.service.video import VideoQueue
@@ -225,7 +225,7 @@ class TestServiceDependencyFailure:
         result = vq.api_start_live()
         assert result is False
 
-    @patch('web.service.mqtt.MqttQueue')
+    @patch("web.service.mqtt.MqttQueue")
     def test_timelapse_mqtt_offline_handles_gracefully(self, mock_mqtt):
         """TimelapseService handles MqttQueue being offline"""
         # Timelapse depends on MQTT for print events
@@ -317,7 +317,7 @@ class TestStatePreservation:
 class TestErrorLogging:
     """Test that crashes are properly logged"""
 
-    @patch('logging.Logger.error')
+    @patch("logging.Logger.error")
     def test_service_crash_logged(self, mock_log_error):
         """Service crash exception is logged"""
         service = MockCrashingService(crash_on_run=True)

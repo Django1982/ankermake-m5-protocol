@@ -102,15 +102,18 @@ class _Services:
         yield self._mqtt
 
 
-@pytest.mark.parametrize("method,path", [
-    ("get", "/api/timelapses"),
-    ("get", "/api/timelapse-snapshots"),
-    ("get", "/api/timelapse/cube.mp4"),
-    ("delete", "/api/timelapse/cube.mp4"),
-    ("get", "/api/timelapse-snapshot/c1/frame.jpg"),
-    ("delete", "/api/timelapse-snapshot/c1"),
-    ("delete", "/api/timelapse-snapshot/c1/frame.jpg"),
-])
+@pytest.mark.parametrize(
+    "method,path",
+    [
+        ("get", "/api/timelapses"),
+        ("get", "/api/timelapse-snapshots"),
+        ("get", "/api/timelapse/cube.mp4"),
+        ("delete", "/api/timelapse/cube.mp4"),
+        ("get", "/api/timelapse-snapshot/c1/frame.jpg"),
+        ("delete", "/api/timelapse-snapshot/c1"),
+        ("delete", "/api/timelapse-snapshot/c1/frame.jpg"),
+    ],
+)
 def test_timelapse_routes_without_timelapse_service(method, path):
     client = app.test_client()
     old = {"login": app.config.get("login"), "api_key": app.config.get("api_key")}

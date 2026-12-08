@@ -131,7 +131,9 @@ def test_homeassistant_on_connect_and_light_command(monkeypatch):
     client = FakeMQTTClient()
     light_calls = []
     old_svc = web_module.app.svc
-    web_module.app.svc = SimpleNamespace(svcs={"videoqueue": SimpleNamespace(api_light_state=lambda state: light_calls.append(state))})
+    web_module.app.svc = SimpleNamespace(
+        svcs={"videoqueue": SimpleNamespace(api_light_state=lambda state: light_calls.append(state))}
+    )
 
     class FakeThread:
         def __init__(self, target=None, args=None, daemon=None, name=None):
@@ -226,6 +228,7 @@ def test_homeassistant_start_handles_invalid_broker_config(monkeypatch):
 
     def bad_connect_async(host, port, keepalive=60):
         raise ValueError(f"invalid port: {port}")
+
     fake_client.connect_async = bad_connect_async
 
     class FakePahoModule:

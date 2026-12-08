@@ -21,8 +21,7 @@ class FakeConfigManager:
         self.config_root = root
         self._cfg = SimpleNamespace(
             printers=[SimpleNamespace(sn="SN1", name="Printer", model="V8111")],
-            timelapse={"enabled": True, "interval": 5, "max_videos": 2,
-                       "save_persistent": True, "light": None},
+            timelapse={"enabled": True, "interval": 5, "max_videos": 2, "save_persistent": True, "light": None},
         )
 
     @contextmanager
@@ -85,9 +84,7 @@ def _assert_stop_does_not_hold_lock(svc, monkeypatch, tmp_path, call):
 
 def test_finish_capture_joins_capture_thread_outside_lock(monkeypatch, tmp_path):
     svc = _service(tmp_path)
-    _assert_stop_does_not_hold_lock(
-        svc, monkeypatch, tmp_path, lambda: svc.finish_capture(final=True)
-    )
+    _assert_stop_does_not_hold_lock(svc, monkeypatch, tmp_path, lambda: svc.finish_capture(final=True))
 
 
 def test_fail_capture_joins_capture_thread_outside_lock(monkeypatch, tmp_path):
@@ -152,9 +149,7 @@ def test_fail_capture_assembles_partial_video_off_the_caller_thread(monkeypatch,
     assert done.wait(2.0)
     thread, dir_path, filename, frame_count, suffix = ran_on[0]
     assert thread is not threading.current_thread()
-    assert (dir_path, filename, frame_count, suffix) == (
-        str(tmp_path / "failed"), "failed.gcode", 2, "_partial"
-    )
+    assert (dir_path, filename, frame_count, suffix) == (str(tmp_path / "failed"), "failed.gcode", 2, "_partial")
 
 
 def test_start_capture_recovers_stale_capture_off_the_caller_thread(monkeypatch, tmp_path):

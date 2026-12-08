@@ -102,9 +102,11 @@ def test_pppp_service_counts_connections(monkeypatch):
     monkeypatch.setitem(app.config, "pppp_dump", None)
     monkeypatch.setattr(pppp_mod.cli.pppp, "pppp_resolve_printer_ip", lambda *a, **k: "192.0.2.10")
     monkeypatch.setattr(
-        pppp_mod.AnkerPPPPAsyncApi, "open_lan",
-        classmethod(lambda cls, d, host: AnkerPPPPBaseApi(
-            _OneShotSocket(PktP2pRdy(duid).pack()), duid, ("192.0.2.10", 32108))),
+        pppp_mod.AnkerPPPPAsyncApi,
+        "open_lan",
+        classmethod(
+            lambda cls, d, host: AnkerPPPPBaseApi(_OneShotSocket(PktP2pRdy(duid).pack()), duid, ("192.0.2.10", 32108))
+        ),
     )
     svc = pppp_mod.PPPPService(printer_index=0)
     svc.worker_start()
@@ -142,8 +144,11 @@ def test_snapshot_starts_video_before_turning_the_light_on(monkeypatch):
         with open(out_path, "wb") as fh:
             fh.write(b"jpeg")
 
-    monkeypatch.setattr(web_module, "_resolve_camera_settings",
-                        lambda printer_index=None: {"effective_source": web_camera.CAMERA_SOURCE_PRINTER})
+    monkeypatch.setattr(
+        web_module,
+        "_resolve_camera_settings",
+        lambda printer_index=None: {"effective_source": web_camera.CAMERA_SOURCE_PRINTER},
+    )
     monkeypatch.setattr(web_module, "_ffmpeg_path", lambda: "/usr/bin/ffmpeg")
     monkeypatch.setattr(web_module, "get_video_service", lambda printer_index=None: vq)
     monkeypatch.setattr(web_module, "_local_web_host_port", lambda: ("127.0.0.1", 4470))
@@ -159,6 +164,7 @@ def test_snapshot_starts_video_before_turning_the_light_on(monkeypatch):
         assert calls.index(("light", True)) < calls.index(("sleep", 1.5)) < calls.index(("capture",))
     finally:
         import os
+
         if result:
             os.remove(result)
 
@@ -198,9 +204,9 @@ def test_upload_notification_is_sent_after_the_session_is_released(monkeypatch):
         def __exit__(self, *exc):
             return False
 
-    api = SimpleNamespace(sock=SimpleNamespace(close=lambda: None),
-                          aabb_request=lambda *a, **k: None,
-                          stop=lambda timeout=None: True)
+    api = SimpleNamespace(
+        sock=SimpleNamespace(close=lambda: None), aabb_request=lambda *a, **k: None, stop=lambda timeout=None: True
+    )
     monkeypatch.setattr(ft, "reserve_session", fake_reserve)
     monkeypatch.setattr(ft, "AppriseNotifier", FakeNotifier)
     monkeypatch.setattr(ft, "borrow_mqtt", lambda idx=None: _Borrow())

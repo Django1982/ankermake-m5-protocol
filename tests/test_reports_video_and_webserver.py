@@ -187,7 +187,9 @@ def test_read_bed_leveling_grid_handles_connect_failure(tmp_path, monkeypatch):
     manager = FakeConfigManager(_base_config(), config_root=tmp_path)
     old_values, old_svc = _install_app_state(config=manager, printer_index=0, insecure=False)
 
-    monkeypatch.setattr("cli.mqtt.mqtt_open", lambda config, printer_index, insecure: (_ for _ in ()).throw(RuntimeError("boom")))
+    monkeypatch.setattr(
+        "cli.mqtt.mqtt_open", lambda config, printer_index, insecure: (_ for _ in ()).throw(RuntimeError("boom"))
+    )
 
     try:
         data, err = _read_bed_leveling_grid()
@@ -468,9 +470,15 @@ def test_register_services_replaces_legacy_video_and_pppp_entries_for_multi_prin
     old_values, old_svc = _install_app_state(config=manager, svc=fake_manager)
 
     monkeypatch.setattr("web.service.filetransfer.FileTransferService", lambda: FakeManagedService("filetransfer"))
-    monkeypatch.setattr("web.service.pppp.PPPPService", lambda printer_index=0: FakeManagedService(f"pppp-{printer_index}"))
-    monkeypatch.setattr("web.service.video.VideoQueue", lambda printer_index=0: FakeManagedService(f"video-{printer_index}"))
-    monkeypatch.setattr("web.service.mqtt.MqttQueue", lambda printer_index=0: FakeManagedService(f"mqtt-{printer_index}"))
+    monkeypatch.setattr(
+        "web.service.pppp.PPPPService", lambda printer_index=0: FakeManagedService(f"pppp-{printer_index}")
+    )
+    monkeypatch.setattr(
+        "web.service.video.VideoQueue", lambda printer_index=0: FakeManagedService(f"video-{printer_index}")
+    )
+    monkeypatch.setattr(
+        "web.service.mqtt.MqttQueue", lambda printer_index=0: FakeManagedService(f"mqtt-{printer_index}")
+    )
 
     try:
         register_services(app)

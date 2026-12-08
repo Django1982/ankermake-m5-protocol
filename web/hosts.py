@@ -5,7 +5,14 @@ import os
 
 # Names a public DNS owner cannot point at an arbitrary address.
 _LOCAL_SUFFIXES = (
-    ".local", ".localhost", ".lan", ".home", ".home.arpa", ".internal", ".fritz.box", ".ts.net",
+    ".local",
+    ".localhost",
+    ".lan",
+    ".home",
+    ".home.arpa",
+    ".internal",
+    ".fritz.box",
+    ".ts.net",
 )
 
 
