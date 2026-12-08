@@ -72,6 +72,19 @@ def test_console_log_endpoint_never_returns_the_key(secured):
     assert "REDACTED" in body
 
 
+def test_console_log_endpoint_redacts_tracebacks(secured):
+    """The console formatter must reuse the redacted exc_text, not format exc_info again."""
+    cli.redact.install()
+    web._get_console_log_buffer()
+    try:
+        raise RuntimeError(f"upstream said: key={API_KEY}")
+    except RuntimeError:
+        logging.getLogger("web.test").exception("request failed")
+    body = secured.get("/api/console/logs", headers=_auth_headers()).get_data(as_text=True)
+    assert "request failed" in body
+    assert API_KEY not in body
+
+
 def test_redact_handles_urls_headers_and_literals():
     cli.redact.set_secrets(["s3cr3t-value-123"])
     assert cli.redact.redact("GET /x?a=1&apikey=abcdef&b=2") == "GET /x?a=1&apikey=REDACTED&b=2"

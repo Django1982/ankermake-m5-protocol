@@ -28,7 +28,8 @@ class BlockedURL(ValueError):
 
 
 def _always_blocked(ip) -> bool:
-    return ip.is_link_local or ip.is_multicast or ip.is_unspecified or ip.is_reserved
+    # Python counts ::1 as reserved as well as loopback; loopback is decided by the callers.
+    return ip.is_link_local or ip.is_multicast or ip.is_unspecified or (ip.is_reserved and not ip.is_loopback)
 
 
 def _literal_address(host: str):

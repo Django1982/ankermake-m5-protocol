@@ -54,6 +54,20 @@ def test_null_origin_is_refused(client):
     assert _post(client, Origin="null") == 403
 
 
+@pytest.mark.parametrize("save", ["1", "true", "yes"])
+def test_snapshot_save_is_a_write_for_the_origin_check(client, save):
+    """GET /api/snapshot?save=1 archives a frame and prunes old ones; a sibling host's <img>
+    must not trigger it with the operator's cookie."""
+    for headers in ({"Sec-Fetch-Site": "same-site"}, {"Origin": "https://other-host.example-tailnet.ts.net"}):
+        assert client.get(f"/api/snapshot?save={save}", headers=headers).status_code == 403
+
+
+def test_snapshot_without_save_and_from_own_origin_is_not_refused(client):
+    assert client.get("/api/snapshot", headers={"Sec-Fetch-Site": "same-site"}).status_code != 403
+    assert client.get("/api/snapshot?save=1", headers={"Sec-Fetch-Site": "same-origin"}).status_code != 403
+    assert client.get("/api/snapshot?save=0", headers={"Sec-Fetch-Site": "same-site"}).status_code != 403
+
+
 def test_api_key_clients_are_not_origin_checked(client):
     assert _post(client, Origin="https://slicer.invalid", **{"X-Api-Key": API_KEY}) == 400
 
