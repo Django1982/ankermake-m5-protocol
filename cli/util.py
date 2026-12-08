@@ -1,12 +1,13 @@
 import base64
-import re
-import sys
-import os
-import time
-import click
 import json
 import logging as log
-from flask import make_response, abort
+import os
+import re
+import sys
+import time
+
+import click
+from flask import abort, make_response
 
 from cli.model import DEFAULT_UPLOAD_RATE_MBPS, UPLOAD_RATE_MBPS_CHOICES
 
@@ -15,9 +16,9 @@ def require_python_version(major, minor):
     vi = sys.version_info
     if vi.major < major or vi.minor < minor:
         sys.stderr.write(
-            "ERROR: Python version too old (%d.%d required but %d.%d installed)\n" % (major, minor, vi.major, vi.minor)
+            f"ERROR: Python version too old ({major}.{minor} required but {vi.major}.{vi.minor} installed)\n"
         )
-        exit(1)
+        sys.exit(1)
 
 
 def json_key_value(str):

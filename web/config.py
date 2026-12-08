@@ -21,12 +21,11 @@ Returns:
 
 import json
 
-import libflagship.httpapi
-import libflagship.logincache
-
-import cli.util
 import cli.config
 import cli.countrycodes
+import cli.util
+import libflagship.httpapi
+import libflagship.logincache
 
 
 class ConfigImportError(Exception):

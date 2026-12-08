@@ -10,11 +10,10 @@ from unittest.mock import Mock, patch
 
 import pytest
 
-from cli.model import Account, Config, Printer
 import web as web_module
+from cli.model import Account, Config, Printer
 from web import app
 from web.service.filament import FilamentStore
-
 
 API_KEY = "secret-key-123456"
 
@@ -139,7 +138,7 @@ class TestSQLInjectionProtection:
         malicious_filename = "test.gcode'; DROP TABLE history; --"
 
         # Record start with malicious filename
-        task_id = history.record_start(malicious_filename)
+        history.record_start(malicious_filename)
 
         # Verify entry exists and DB is intact
         entries = history.get_history(limit=10)
@@ -157,6 +156,7 @@ class TestPathTraversalProtection:
     def test_log_viewer_path_traversal_blocked(self, monkeypatch, tmp_path):
         """GET /api/debug/logs/<filename> rejects path traversal attempts"""
         import importlib
+
         import web as web_module
 
         # reload() replaces the module-global `app`; view functions of app

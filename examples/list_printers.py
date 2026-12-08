@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
-import sys
-import logging
 import json
+import logging
+import sys
 from pathlib import Path
 
 # Add project root to sys.path
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from libflagship.weblogin import login_web
+
 from libflagship.httpapi import AnkerHTTPAppApiV1
 
 # Configure logging

@@ -3,8 +3,6 @@ Holdoff clock (deterministic: the service thread is parked in worker_init)."""
 
 import threading
 
-import pytest
-
 import web.lib.service as service_mod
 from web.lib.service import (
     Holdoff,
@@ -156,7 +154,7 @@ def test_get_failing_after_replacement_does_not_touch_new_service(monkeypatch):
     def borrower():
         try:
             mgr.get("svc")
-        except BaseException as exc:  # noqa: BLE001 - recording the outcome
+        except BaseException as exc:
             result.append(type(exc))
 
     t = threading.Thread(target=borrower, daemon=True)

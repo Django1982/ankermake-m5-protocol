@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 import json
-import sys
 import logging
+import sys
 from pathlib import Path
 
 # Add project root to sys.path
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from libflagship.weblogin import login_email_password, WebLoginError
+from libflagship.weblogin import WebLoginError, login_email_password
 
 # Configure logging
 logging.basicConfig(level=logging.INFO)
@@ -40,9 +40,9 @@ def main():
     # Debug callback to inspect the payload we are sending
     def debug_cb(info):
         if "request" in info:
-            req = info["request"]
-            # log.info(f"Sending Request to {req['url']}")
-            # log.info(f"Payload: {json.dumps(req['payload'], indent=2)}")
+            _req = info["request"]
+            # log.info(f"Sending Request to {_req['url']}")
+            # log.info(f"Payload: {json.dumps(_req['payload'], indent=2)}")
         if "response" in info:
             resp = info["response"]
             log.info(f"Response Status: {resp['status']}")

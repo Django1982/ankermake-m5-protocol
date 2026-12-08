@@ -135,9 +135,13 @@ def resolve_camera_settings(cfg, printer_index=0, source_override=None):
     effective_source = None
     if source == CAMERA_SOURCE_PRINTER and printer_supported:
         effective_source = CAMERA_SOURCE_PRINTER
-    elif source == CAMERA_SOURCE_EXTERNAL and external_configured:
-        effective_source = CAMERA_SOURCE_EXTERNAL
-    elif source == CAMERA_SOURCE_PRINTER and not printer_supported and external_configured:
+    elif (
+        source == CAMERA_SOURCE_EXTERNAL
+        and external_configured
+        or source == CAMERA_SOURCE_PRINTER
+        and not printer_supported
+        and external_configured
+    ):
         effective_source = CAMERA_SOURCE_EXTERNAL
 
     if effective_source == CAMERA_SOURCE_PRINTER:
@@ -232,10 +236,8 @@ def runtime_camera_state(camera_settings):
 
 
 def create_temp_snapshot_file():
-    temp_file = tempfile.NamedTemporaryFile(delete=False, suffix=".jpg")
-    temp_path = temp_file.name
-    temp_file.close()
-    return temp_path
+    with tempfile.NamedTemporaryFile(delete=False, suffix=".jpg") as temp_file:
+        return temp_file.name
 
 
 def build_printer_video_url(host, port, *, for_timelapse=False, printer_index=None):
@@ -286,8 +288,8 @@ def _run_ffmpeg_snapshot(
         cmd.append(output_path)
         result = subprocess.run(
             cmd,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
+            check=False,
+            capture_output=True,
             timeout=timeout,
         )
         if result.returncode == 0 and os.path.exists(output_path) and os.path.getsize(output_path) > 0:

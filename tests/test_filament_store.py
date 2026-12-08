@@ -2,7 +2,7 @@ import sqlite3
 
 import pytest
 
-from web.service.filament import FilamentStore, _ANKERMAKE_DEFAULTS, _DEFAULTS, _sanitize_text
+from web.service.filament import _ANKERMAKE_DEFAULTS, _DEFAULTS, FilamentStore, _sanitize_text
 
 
 def test_sanitize_text_strips_html_tags():

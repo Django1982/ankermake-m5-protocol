@@ -45,6 +45,7 @@ from collections import deque
 from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
+from typing import ClassVar
 
 log = logging.getLogger("web")
 
@@ -128,7 +129,7 @@ class _ConsoleLogBuffer:
 
 
 class _ConsoleLogFormatter(logging.Formatter):
-    _MARKS = {
+    _MARKS: ClassVar[dict[int, str]] = {
         logging.CRITICAL: "!",
         logging.ERROR: "E",
         logging.WARNING: "W",
@@ -144,7 +145,7 @@ class _ConsoleLogFormatter(logging.Formatter):
             message = f"{message}\n{self.formatStack(record.stack_info)}"
         mark = self._MARKS.get(record.levelno, "*")
         lines = str(message or "").splitlines() or [""]
-        return "\n".join(([f"[{mark}] {lines[0]}"] + lines[1:]))
+        return "\n".join([f"[{mark}] {lines[0]}"] + lines[1:])
 
 
 class _ConsoleLogBufferHandler(logging.Handler):
@@ -252,40 +253,34 @@ class _PrinterAlertBuffer:
 
 
 from secrets import token_urlsafe as token
-from flask import Flask, request, render_template, Response, session, url_for, jsonify, has_request_context
+
+from flask import Flask, Response, has_request_context, jsonify, render_template, request, session, url_for
 from flask_sock import Sock
 from simple_websocket.errors import ConnectionClosed
-from user_agents import parse as user_agent_parse
 
-from libflagship import ROOT_DIR
-import libflagship.httpapi
-import libflagship.logincache
-from libflagship.notifications import AppriseClient
-from libflagship.pppp import P2PSubCmdType
-
-from web.lib.service import ServiceManager, RunState, ServiceStoppedError, ServiceUnavailableError
-
-import web.config
+import cli.config
+import cli.countrycodes
+import cli.mqtt
+import cli.redact
+import cli.util
 import web.camera
+import web.config
 import web.hosts
 import web.octoprint
 import web.platform
 import web.timelapse_settings
 import web.util
-
-import cli.redact
-import cli.util
-import cli.config
-import cli.countrycodes
-import cli.mqtt
+from cli.env import env_float, env_int
 from cli.model import (
     UPLOAD_RATE_MBPS_CHOICES,
     default_apprise_config,
     default_notifications_config,
     merge_dict_defaults,
 )
-from cli.env import env_float, env_int
-
+from libflagship import ROOT_DIR
+from libflagship.notifications import AppriseClient
+from libflagship.pppp import P2PSubCmdType
+from web.lib.service import RunState, ServiceManager, ServiceStoppedError, ServiceUnavailableError
 
 app = Flask(__name__, root_path=ROOT_DIR, static_folder="static", template_folder="static")
 app.config.from_prefixed_env()
@@ -2096,7 +2091,7 @@ def _wait_for_filament_service_nozzle_target(mqtt, target_temp_c, should_continu
         if current_target is not None:
             last_target = current_target
             try:
-                if int(round(float(current_target))) == target_temp_c:
+                if round(float(current_target)) == target_temp_c:
                     return current_target
             except (TypeError, ValueError):
                 pass
@@ -2115,7 +2110,7 @@ def _filament_service_nozzle_target_matches(observed_target, target_temp_c):
     if observed_target is None:
         return False
     try:
-        return int(round(float(observed_target))) == int(target_temp_c)
+        return round(float(observed_target)) == int(target_temp_c)
     except (TypeError, ValueError):
         return False
 
@@ -2464,7 +2459,7 @@ def _z_offset_steps_to_mm(steps):
 
 
 def _z_offset_mm_to_steps(mm_value):
-    return int(round(mm_value / Z_OFFSET_STEP_MM))
+    return round(mm_value / Z_OFFSET_STEP_MM)
 
 
 def _format_signed_mm(mm_value):
@@ -2555,11 +2550,12 @@ def _set_printer_z_offset(mqtt, target_mm, current=None):
 
 
 # autopep8: off
+import web.service.filetransfer
+import web.service.mqtt
 import web.service.pppp
 import web.service.video
-import web.service.mqtt
-import web.service.filetransfer
 from web.service.filament import FilamentStore
+
 # autopep8: on
 
 
@@ -2626,10 +2622,13 @@ def mqtt(sock):
     # Cancel any reconnect back-off — the user just opened a browser tab,
     # which means they expect the connection to be live.
     _mqtt_svc_ref = get_mqtt_service(printer_index)
-    if _mqtt_svc_ref is not None and getattr(_mqtt_svc_ref, "_silent_reconnect_count", 0) >= 3:
-        if hasattr(_mqtt_svc_ref, "reset_reconnect_backoff"):
-            log.info("/ws/mqtt: new client connected, cancelling MQTT reconnect back-off")
-            _mqtt_svc_ref.reset_reconnect_backoff()
+    if (
+        _mqtt_svc_ref is not None
+        and getattr(_mqtt_svc_ref, "_silent_reconnect_count", 0) >= 3
+        and hasattr(_mqtt_svc_ref, "reset_reconnect_backoff")
+    ):
+        log.info("/ws/mqtt: new client connected, cancelling MQTT reconnect back-off")
+        _mqtt_svc_ref.reset_reconnect_backoff()
     try:
         for data in stream_mqtt(printer_index, maxsize=MQTT_STREAM_QUEUE_MAX, keep_streaming=_ws_connected(sock)):
             log.debug(f"MQTT message: {data}")
@@ -2873,7 +2872,6 @@ def pppp_state(sock):
                     and last_probe_time > 0
                     and (mono_now - last_probe_time) <= PROBE_SUCCESS_FRESH_SEC
                 )
-                stale_probe_success = probe_result is True and not probe_success_fresh
 
                 # A stale successful probe should only stop cached-green badges; it should not
                 # cause another passive probe by itself or the UI loops while video is off.
@@ -4331,6 +4329,7 @@ def _read_bed_leveling_grid(printer_index=None):
         (None, (error_dict, http_status)) on failure.
     """
     import re
+
     import cli.mqtt as cli_mqtt
 
     config = app.config.get("config")
@@ -5131,6 +5130,7 @@ def app_api_snapshot():
     """
     import subprocess
     from datetime import datetime
+
     from flask import after_this_request, send_file
 
     printer_index = _requested_printer_index()
@@ -6525,9 +6525,10 @@ def _block_unsupported_device():
         return None
 
     # Block printer-control paths
-    if any(path.startswith(prefix) for prefix in _PRINTER_CONTROL_PREFIXES):
-        if _printer_is_unsupported(printer_index=_requested_printer_index()):
-            return jsonify({"error": "Active device is not supported by ankerctl"}), 503
+    if any(path.startswith(prefix) for prefix in _PRINTER_CONTROL_PREFIXES) and _printer_is_unsupported(
+        printer_index=_requested_printer_index()
+    ):
+        return jsonify({"error": "Active device is not supported by ankerctl"}), 503
 
     return None
 

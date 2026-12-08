@@ -1,8 +1,8 @@
 import io
+import subprocess
 from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
-import subprocess
 from types import SimpleNamespace
 
 import pytest
@@ -11,7 +11,6 @@ from cli.model import Account, Config, Printer
 from web import app
 from web.camera import CameraCaptureError
 from web.service.history import PrintHistory
-
 
 API_KEY = "secret-key-123456"
 

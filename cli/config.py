@@ -1,15 +1,15 @@
-import logging as log
 import contextlib
 import json
+import logging as log
 import os
-import tempfile
 import re
+import tempfile
 from datetime import datetime
-
 from pathlib import Path
+
 from platformdirs import PlatformDirs
 
-from libflagship.megajank import pppp_decode_initstring
+from libflagship import logincache
 from libflagship.httpapi import (
     AnkerHTTPApi,
     AnkerHTTPAppApiV1,
@@ -17,14 +17,14 @@ from libflagship.httpapi import (
     AnkerHTTPPassportApiV2,
     APIError,
 )
+from libflagship.megajank import pppp_decode_initstring
 from libflagship.util import unhex
-from libflagship import logincache
 
 from .model import (
-    Serialize,
     Account,
-    Printer,
     Config,
+    Printer,
+    Serialize,
     default_notifications_config,
     merge_dict_defaults,
 )

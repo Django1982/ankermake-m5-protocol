@@ -2,7 +2,6 @@ import time
 from contextlib import contextmanager
 from queue import Queue
 from threading import Event, Thread, Timer
-from types import SimpleNamespace
 
 import pytest
 
@@ -208,7 +207,6 @@ def test_attempt_run_floor_prevents_busy_loop():
 
 def test_service_wake_cancels_holdoff():
     """wake() must expire the holdoff so the service thread doesn't wait."""
-    from datetime import datetime, timedelta
 
     svc = DummyService()
     # Set a long holdoff

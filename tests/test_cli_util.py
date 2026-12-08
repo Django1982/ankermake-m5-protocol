@@ -1,11 +1,12 @@
-import logging
 import importlib
+import logging
 from types import SimpleNamespace
 
 import pytest
 
 import cli.checkver
 from cli.util import (
+    RateLimiter,
     extract_filament_info,
     extract_gcode_thumbnail,
     extract_layer_count,
@@ -19,7 +20,6 @@ from cli.util import (
     pretty_size,
     resolve_upload_rate_mbps_with_source,
     split_chunks,
-    RateLimiter,
 )
 
 
@@ -122,7 +122,7 @@ def test_extract_gcode_thumbnail_reads_embedded_png_and_prefers_largest():
         "; thumbnail begin 256x256 10\n"
         f"; {large_png}\n"
         "; thumbnail end\n"
-    ).encode("utf-8")
+    ).encode()
 
     thumbnail = extract_gcode_thumbnail(gcode)
 

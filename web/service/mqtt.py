@@ -7,17 +7,17 @@ import threading
 import time
 from enum import Enum
 
-from ..lib.service import Service, ServiceRestartSignal
-from .. import app
-
-from libflagship.util import enhex
 from libflagship.mqtt import MqttMsgType
 from libflagship.notifications.events import (
-    EVENT_PRINT_STARTED,
-    EVENT_PRINT_FINISHED,
     EVENT_PRINT_FAILED,
+    EVENT_PRINT_FINISHED,
     EVENT_PRINT_PROGRESS,
+    EVENT_PRINT_STARTED,
 )
+from libflagship.util import enhex
+
+from .. import app
+from ..lib.service import Service, ServiceRestartSignal
 
 log = logging.getLogger("mqtt")
 
@@ -107,12 +107,13 @@ HOME_MOVE_ZERO_VALUE_BY_AXIS = {
 }
 
 
-import cli.mqtt
 import cli.model
+import cli.mqtt
+
 from ..notifications import AppriseNotifier, format_duration
 from .history import PrintHistory
-from .timelapse import TimelapseService
 from .homeassistant import HomeAssistantService
+from .timelapse import TimelapseService
 
 
 class MqttQueue(Service):
@@ -144,7 +145,7 @@ class MqttQueue(Service):
         try:
             self._timelapse = TimelapseService(app.config["config"], printer_index=self.printer_index)
         except Exception as err:
-            log.error(f"TimelapseService init failed, timelapse disabled: {err}", exc_info=True)
+            log.exception(f"TimelapseService init failed, timelapse disabled: {err}")
             self._timelapse = None
 
         # Home Assistant MQTT Discovery
@@ -171,7 +172,7 @@ class MqttQueue(Service):
                 printer_model=printer_model,
             )
         except Exception as err:
-            log.error(f"HomeAssistantService init failed, HA integration disabled: {err}", exc_info=True)
+            log.exception(f"HomeAssistantService init failed, HA integration disabled: {err}")
             self._ha = None
         # HomeAssistantService.__init__ calls reload_config() which calls start()
         # when enabled, so no explicit start() call is needed here.
@@ -608,9 +609,7 @@ class MqttQueue(Service):
         normalized_filename = os.path.basename(str(filename or "")).strip() or None
         if normalized_task_id and recent_task_id == normalized_task_id:
             return True
-        if normalized_filename and recent_filename == normalized_filename:
-            return True
-        return False
+        return bool(normalized_filename and recent_filename == normalized_filename)
 
     _PENDING_START_FIELDS = (
         "_state",
@@ -1119,10 +1118,8 @@ class MqttQueue(Service):
             except (TypeError, ValueError):
                 max_value = None
         if max_value is not None and max_value > 0:
-            if number < 0:
-                number = 0
-            if number > max_value:
-                number = max_value
+            number = max(number, 0)
+            number = min(number, max_value)
             return int((number / max_value) * 100)
         is_fractional = isinstance(value, float)
         if isinstance(value, str) and "." in value:
@@ -1688,10 +1685,8 @@ class MqttQueue(Service):
         progress = self._extract_progress(payload)
         if progress is None:
             return
-        if progress < 0:
-            progress = 0
-        if progress > 100:
-            progress = 100
+        progress = max(progress, 0)
+        progress = min(progress, 100)
 
         prev_task_id = self._last_task_id
         prev_filename = self._last_filename
@@ -1766,21 +1761,24 @@ class MqttQueue(Service):
             self._transition_to_active(payload, progress, filename=filename)
 
         status_text = self._extract_status_text(payload)
-        if self._state == PrintState.PRINTING and status_text:
-            if any(word in status_text for word in ("finish", "complete", "done")):
-                self._record_print_complete_alert()
-                self._send_event(
-                    EVENT_PRINT_FINISHED,
-                    self._build_payload(payload, 100),
-                    include_image=True,
-                )
-                self._remember_recent_completion()
-                self._history.record_finish(filename=self._last_filename, task_id=self._last_task_id)
-                if self._timelapse:
-                    self._timelapse.finish_capture(final=True)
-                self._ha_update(print_status="complete", print_progress=100)
-                self._reset_print_state()
-                return
+        if (
+            self._state == PrintState.PRINTING
+            and status_text
+            and any(word in status_text for word in ("finish", "complete", "done"))
+        ):
+            self._record_print_complete_alert()
+            self._send_event(
+                EVENT_PRINT_FINISHED,
+                self._build_payload(payload, 100),
+                include_image=True,
+            )
+            self._remember_recent_completion()
+            self._history.record_finish(filename=self._last_filename, task_id=self._last_task_id)
+            if self._timelapse:
+                self._timelapse.finish_capture(final=True)
+            self._ha_update(print_status="complete", print_progress=100)
+            self._reset_print_state()
+            return
 
         if self._state == PrintState.PRINTING and progress >= 100:
             # Don't finish yet: this may be the end of the pre-print phase.
@@ -1853,11 +1851,10 @@ class MqttQueue(Service):
             return
         interval = self._notifier.progress_interval()
 
-        if self._last_interval and self._last_interval != interval:
-            if self._last_progress_bucket is not None:
-                # Convert previous bucket index to new interval scale
-                progress_covered = self._last_progress_bucket * self._last_interval
-                self._last_progress_bucket = progress_covered // interval
+        if self._last_interval and self._last_interval != interval and self._last_progress_bucket is not None:
+            # Convert previous bucket index to new interval scale
+            progress_covered = self._last_progress_bucket * self._last_interval
+            self._last_progress_bucket = progress_covered // interval
         self._last_interval = interval
 
         bucket = progress // interval

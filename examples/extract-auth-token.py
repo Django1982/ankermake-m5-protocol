@@ -4,13 +4,11 @@ import sys  # nopep8
 
 sys.path.append("..")  # nopep8
 
-from libflagship.util import b64d
-import libflagship.logincache
-
-from os import path
-import json
-import platform
 import argparse
+import platform
+from os import path
+
+import libflagship.logincache
 
 
 def print_login(fd):
@@ -53,20 +51,22 @@ def main():
 
     if args.auto:
         if useros == "Darwin":
-            print_login(open(darfileloc))
+            with open(darfileloc) as fh:
+                print_login(fh)
         elif useros == "Windows":
             for winfileloc in winfilelocs:
                 if path.isfile(winfileloc):
-                    print_login(open(winfileloc))
+                    with open(winfileloc) as fh:
+                        print_login(fh)
                     break
             else:
-                exit("Could not find login.json/user_info on Windows; specify -f <filename>")
+                sys.exit("Could not find login.json/user_info on Windows; specify -f <filename>")
         else:
-            exit("This platform does not support autodetection. Please specify file location with -f <filename>")
+            sys.exit("This platform does not support autodetection. Please specify file location with -f <filename>")
 
     elif args.file:
         print_login(args.file)
 
 
 if __name__ == "__main__":
-    exit(main())
+    sys.exit(main())

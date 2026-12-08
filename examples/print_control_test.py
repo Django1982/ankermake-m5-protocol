@@ -36,7 +36,6 @@ from datetime import datetime
 import cli.config
 from cli.mqtt import mqtt_open
 
-
 PRINT_CONTROL_CMD = 1008  # ZZ_MQTT_CMD_PRINT_CONTROL = 0x03f0
 CONTROL_NAMES = {0: "STOP", 1: "PAUSE", 2: "RESUME"}
 
@@ -142,7 +141,7 @@ def main():
         label = CONTROL_NAMES.get(args.value, "?")
         print(f"[*] Command:    PRINT_CONTROL value={args.value} ({label}), format={args.format}")
 
-    print(f"[*] Connecting via mqtt_open()...")
+    print("[*] Connecting via mqtt_open()...")
     client = mqtt_open(mgr, printer_index=0, insecure=args.insecure)
 
     # Also subscribe to the device command topic so we can sniff the official App.
@@ -171,7 +170,7 @@ def main():
     print(f"\n[*] Listening for responses ({args.listen}s)...")
     drain(client, args.listen)
 
-    print(f"\n[*] Done.")
+    print("\n[*] Done.")
 
 
 if __name__ == "__main__":

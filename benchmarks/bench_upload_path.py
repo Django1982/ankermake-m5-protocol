@@ -8,10 +8,15 @@ Usage (one size per fresh process, from the repository root):
     python benchmarks/bench_upload_path.py . new 50 notrace   # timing without tracemalloc
 """
 
-import hashlib, sys, tempfile, time, tracemalloc
+import hashlib
+import sys
+import tempfile
+import time
+import tracemalloc
 
 sys.path[:0] = [sys.argv[1], sys.argv[1] + "/tests"]
 import _gcode_oracle_v1_11_1 as old
+
 import cli.util as new
 
 
@@ -37,7 +42,7 @@ def make(mib):
 mode, mib = sys.argv[2], int(sys.argv[3])
 data = make(mib)
 size = len(data)
-spool = tempfile.SpooledTemporaryFile(max_size=500 * 1024)
+spool = tempfile.SpooledTemporaryFile(max_size=500 * 1024)  # noqa: SIM115  used until the script exits
 spool.write(data)
 spool.seek(0)
 del data

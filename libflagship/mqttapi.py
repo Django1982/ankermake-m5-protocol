@@ -1,10 +1,11 @@
-import paho.mqtt.client as mqtt
-import paho.mqtt
+import json
 import logging as log
 import ssl
-import json
 import time
 import uuid
+
+import paho.mqtt
+import paho.mqtt.client as mqtt
 
 from libflagship import ROOT_DIR
 from libflagship.mqtt import MqttMsg, MqttPktType
@@ -31,7 +32,7 @@ class AnkerMQTTBaseClient:
     # internal function
     def _on_connect(self, client, userdata, flags, rc):
         if rc != 0:
-            raise IOError(f"could not connect: rc={rc} ({paho.mqtt.client.error_string(rc)})")
+            raise OSError(f"could not connect: rc={rc} ({paho.mqtt.client.error_string(rc)})")
         mqtt = self._mqtt
         mqtt.subscribe(f"/phone/maker/{self.sn}/notice")
         mqtt.subscribe(f"/phone/maker/{self.sn}/command/reply")
@@ -121,7 +122,7 @@ class AnkerMQTTBaseClient:
             if self._connected:
                 return
 
-        raise IOError("Timeout while connecting to mqtt server")
+        raise OSError("Timeout while connecting to mqtt server")
 
     @property
     def sn(self):

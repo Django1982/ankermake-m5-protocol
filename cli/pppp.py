@@ -1,15 +1,14 @@
 import json
+import logging as log
 import secrets
 import time
 import uuid
-import logging as log
 
 from tqdm import tqdm
 
 import cli.util
-
 from libflagship.pktdump import PacketWriter
-from libflagship.pppp import Duid, P2PCmdType, FileTransfer, PktClose, PktLanSearch, PktPunchPkt
+from libflagship.pppp import Duid, FileTransfer, P2PCmdType, PktLanSearch, PktPunchPkt
 from libflagship.ppppapi import AnkerPPPPApi, AnkerPPPPAsyncApi, PPPPState
 
 _PPPP_PROBE_ATTEMPTS = 2
@@ -208,9 +207,12 @@ def persist_printer_ip(config, printer_duid, ip_addr, printer_index=None):
                 return False
 
             indexes = []
-            if printer_index is not None and 0 <= printer_index < len(printers):
-                if printers[printer_index].p2p_duid == printer_duid:
-                    indexes.append(printer_index)
+            if (
+                printer_index is not None
+                and 0 <= printer_index < len(printers)
+                and printers[printer_index].p2p_duid == printer_duid
+            ):
+                indexes.append(printer_index)
 
             if not indexes:
                 indexes = [idx for idx, saved_printer in enumerate(printers) if saved_printer.p2p_duid == printer_duid]

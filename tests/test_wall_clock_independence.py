@@ -20,7 +20,7 @@ class _NoWallClock:
 
 
 def test_holdoff_uses_monotonic_clock(monkeypatch):
-    import web.lib.service as service
+    from web.lib import service
 
     monkeypatch.setattr(service, "datetime", _NoWallClock, raising=False)
     holdoff = service.Holdoff()
@@ -32,7 +32,7 @@ def test_holdoff_uses_monotonic_clock(monkeypatch):
 
 
 def test_channel_schedules_and_retransmits_without_wall_clock(monkeypatch):
-    import libflagship.ppppapi as ppppapi
+    from libflagship import ppppapi
 
     monkeypatch.setattr(ppppapi, "datetime", _NoWallClock, raising=False)
     chan = ppppapi.Channel(index=0)
@@ -58,7 +58,7 @@ def _mqtt_client(loop):
 
 
 def test_mqtt_waits_use_monotonic_clock(monkeypatch):
-    import libflagship.mqttapi as mqttapi
+    from libflagship import mqttapi
 
     monkeypatch.setattr(mqttapi, "datetime", _NoWallClock, raising=False)
     client = _mqtt_client(lambda timeout=None: time.sleep(0.001))

@@ -1,12 +1,13 @@
 import json
 import logging as log
 import os
-from datetime import datetime
 from dataclasses import MISSING, dataclass, field
-from platformdirs import PlatformDirs
-from libflagship.util import unhex, enhex
-from cli.env import env_float, env_int
+from datetime import datetime
 
+from platformdirs import PlatformDirs
+
+from cli.env import env_float, env_int
+from libflagship.util import enhex, unhex
 
 DEFAULT_UPLOAD_RATE_MBPS = 10
 UPLOAD_RATE_MBPS_CHOICES = (5, 10, 25, 50, 100)

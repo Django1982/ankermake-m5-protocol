@@ -1,9 +1,6 @@
-import json
 import logging
 import threading
 import time
-
-from queue import Empty
 
 _STALL_TIMEOUT = 5.0  # seconds without a frame after video is flowing before soft restart
 _INITIAL_FRAME_TIMEOUT = 8.0  # give a fresh START_LIVE longer to deliver its first frame
@@ -13,12 +10,11 @@ _EXTERNAL_RECOVERY_COOLDOWN = 3.0
 
 log = logging.getLogger(__name__)
 
-from ..lib.service import Service, ServiceRestartSignal, ServiceStoppedError, RunState
+from libflagship.pppp import P2PCmdType, P2PSubCmdType, Xzyh
+
 from .. import app
+from ..lib.service import RunState, Service, ServiceRestartSignal, ServiceStoppedError
 from .pppp import PPPPService
-
-from libflagship.pppp import P2PSubCmdType, P2PCmdType, Xzyh
-
 
 VIDEO_PROFILES = [
     {
@@ -818,9 +814,7 @@ class VideoQueue(Service):
             pending_disable = self._pending_disable
 
         if enabled:
-            if self.state == RunState.Stopped:
-                self.start()
-            elif not self.wanted:
+            if self.state == RunState.Stopped or not self.wanted:
                 self.start()
             return True
 

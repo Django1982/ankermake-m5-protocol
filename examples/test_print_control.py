@@ -6,15 +6,10 @@ sys.path.append(".")
 
 import argparse
 import json
-import time
 from datetime import datetime
 
-from libflagship.util import enhex, unhex
-from libflagship.mqtt import MqttMsg
-from libflagship.mqttapi import AnkerMQTTBaseClient
-import libflagship.httpapi
-
 import cli.config
+from libflagship.mqttapi import AnkerMQTTBaseClient
 
 
 # inherit from AnkerMQTTBaseClient, and override event handling.
@@ -28,7 +23,7 @@ class AnkerMQTTClient(AnkerMQTTBaseClient):
         try:
             data = json.loads(pkt.data)
             print(f"DATA: {json.dumps(data, indent=2)}")
-        except:
+        except Exception:
             print(f"RAW: {pkt.data}")
 
 

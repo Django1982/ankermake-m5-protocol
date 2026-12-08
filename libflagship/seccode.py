@@ -2,8 +2,8 @@
 
 import hashlib
 import secrets
-from libflagship.util import enhex
 
+from libflagship.util import enhex
 
 # old v1 "check code"
 
@@ -64,7 +64,7 @@ def gen_rand_seed(mac):
     suffix = cal_hw_id_suffix(mac)
     txtbuf = str(1000 - suffix) + str(rnd)
 
-    sec_ts = "01%d" % rnd
+    sec_ts = f"01{rnd}"
     sec_code = hashlib.md5(txtbuf.encode(), usedforsecurity=False).hexdigest().upper().encode()
 
     return sec_ts, sec_code

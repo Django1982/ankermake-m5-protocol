@@ -6,14 +6,16 @@ from types import SimpleNamespace
 
 import pytest
 
+import web as web_module
 from cli.model import Account, Config, Printer
 from libflagship import resolve_root_dir
-from web import _AccessLogNoiseFilter, _ConsoleLogBuffer, _PrinterAlertBuffer
 from web import (
+    _AccessLogNoiseFilter,
     _build_command_group,
     _build_filament_move_gcode,
     _clean_printer_report_output,
     _configure_request_limits,
+    _ConsoleLogBuffer,
     _deep_update,
     _env_int,
     _extract_report_commands,
@@ -21,8 +23,9 @@ from web import (
     _filament_service_temp,
     _format_signed_mm,
     _hotend_nozzle_max_c,
-    _probe_printer_storage_files,
     _parse_z_offset_mm,
+    _PrinterAlertBuffer,
+    _probe_printer_storage_files,
     _resolve_apprise,
     _safe_same_site_redirect_target,
     _serialize_z_offset_state,
@@ -31,7 +34,6 @@ from web import (
     _z_offset_steps_to_mm,
     app,
 )
-import web as web_module
 from web.config import ConfigImportError
 from web.util import flash_redirect
 

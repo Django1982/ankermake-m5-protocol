@@ -5,7 +5,7 @@ import time
 from contextlib import contextmanager
 from types import SimpleNamespace
 
-from web.service.mqtt import MqttQueue, PrintState, EVENT_PRINT_FINISHED
+from web.service.mqtt import EVENT_PRINT_FINISHED, MqttQueue, PrintState
 
 
 def _queue():
@@ -1983,6 +1983,7 @@ def test_get_state_during_pause():
 def test_worker_run_raises_restart_signal_when_mqtt_stuck():
     """worker_run raises ServiceRestartSignal when no messages for 90s."""
     import pytest
+
     from web.lib.service import ServiceRestartSignal
 
     queue = _queue()
@@ -2026,6 +2027,7 @@ def test_worker_run_no_restart_within_grace_period():
 def test_worker_run_raises_restart_signal_when_no_message_ever_received():
     """Reconnect even when _last_message_time is 0.0 (never received anything)."""
     import pytest
+
     from web.lib.service import ServiceRestartSignal
 
     queue = _queue()
@@ -2049,6 +2051,7 @@ def test_worker_run_raises_restart_signal_when_no_message_ever_received():
 def test_worker_run_increments_silent_count_and_uses_backoff():
     """Each stuck reconnect increments the counter and grows the delay."""
     import pytest
+
     from web.lib.service import ServiceRestartSignal
 
     queue = _queue()
@@ -2109,6 +2112,7 @@ def test_worker_run_resets_silent_count_on_message():
 def test_silent_reconnect_count_accumulates_across_reconnects():
     """Counter must persist across worker_start() calls so back-off actually escalates."""
     import pytest
+
     from web.lib.service import ServiceRestartSignal
 
     queue = _queue()
@@ -2278,6 +2282,7 @@ def _stuck_queue():
 def test_watchdog_restart_keeps_ha_bridge_online():
     """A silent-printer watchdog restart must not take the HA bridge offline."""
     import pytest
+
     from web.lib.service import ServiceRestartSignal
 
     queue = _stuck_queue()
@@ -2297,6 +2302,7 @@ def test_watchdog_restart_keeps_ha_bridge_online():
 def test_watchdog_restart_then_service_stop_tears_down_ha():
     """If the service is being stopped (wanted=False), the HA bridge still stops."""
     import pytest
+
     from web.lib.service import ServiceRestartSignal
 
     queue = _stuck_queue()
@@ -2326,6 +2332,7 @@ def test_failed_reconnect_after_watchdog_restart_stops_kept_ha_bridge(monkeypatc
     """If the reconnect after a watchdog restart fails, the kept HA bridge is torn
     down, because stop() during the retry holdoff never reaches worker_stop()."""
     import pytest
+
     from web.lib.service import ServiceRestartSignal
 
     queue = _stuck_queue()

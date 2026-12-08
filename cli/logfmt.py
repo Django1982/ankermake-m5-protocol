@@ -1,6 +1,7 @@
-import click
 import logging
 import threading
+
+import click
 
 import cli.redact
 

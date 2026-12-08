@@ -1,11 +1,10 @@
 """Protocol edge cases outside the generated parsers (BUG-16, FORK-07)."""
 
-import socket
 from types import SimpleNamespace
 
 import pytest
 
-import libflagship.httpapi as httpapi
+from libflagship import httpapi
 from libflagship.megajank import (
     mqtt_checksum_remove,
     simple_decrypt,
@@ -44,7 +43,7 @@ def test_host_connect_probe_sets_a_timeout(monkeypatch):
         def connect(self, addr):
             if self.timeout is None:
                 raise AssertionError("connect() without a timeout")
-            raise socket.timeout("timed out")
+            raise TimeoutError("timed out")
 
         def close(self):
             self.closed = True

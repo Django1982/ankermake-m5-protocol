@@ -3,13 +3,10 @@ Test suite for service crash recovery and resilience
 Tests service restart, state preservation, error handling
 """
 
-import pytest
 import time
-import sqlite3
-from unittest.mock import Mock, patch, MagicMock
-from threading import Event
+from unittest.mock import MagicMock, patch
 
-from web.lib.service import Service, ServiceManager, ServiceRestartSignal, RunState
+from web.lib.service import RunState, Service, ServiceManager, ServiceRestartSignal
 
 
 class MockCrashingService(Service):
@@ -133,20 +130,17 @@ class TestMQTTServiceRecovery:
 
         # After restart, state should be restorable
         # (Implementation-specific: depends on state persistence)
-        pass
 
     def test_mqtt_reconnect_after_network_failure(self):
         """MqttQueue reconnects after network failure"""
         # Simulate network disconnect
         # Assert service restarts and reconnects
-        pass
 
     def test_mqtt_pending_history_start_preserved_across_restart(self):
         """_pending_history_start flag preserved if service restarts"""
         # Test ct=1000 received before ct=1044
         # Service restarts between the two
         # Should still create history entry correctly
-        pass
 
 
 class TestDatabaseCorruptionRecovery:
@@ -154,9 +148,10 @@ class TestDatabaseCorruptionRecovery:
 
     def test_history_db_corruption_logs_error_and_continues(self):
         """Corrupted history.db logs error but doesn't crash service"""
-        from web.service.history import PrintHistory
-        import tempfile
         import os
+        import tempfile
+
+        from web.service.history import PrintHistory
 
         # Create corrupted database
         with tempfile.NamedTemporaryFile(delete=False, suffix=".db") as tmp:
@@ -164,7 +159,7 @@ class TestDatabaseCorruptionRecovery:
             tmp.write(b"CORRUPTED DATA NOT A SQLITE FILE")
 
         try:
-            history = PrintHistory(db_path)
+            PrintHistory(db_path)
             # Should handle gracefully or log error
             # Implementation may vary: recreate DB or disable history
         finally:
@@ -172,9 +167,10 @@ class TestDatabaseCorruptionRecovery:
 
     def test_filament_db_corruption_recreates_schema(self):
         """Corrupted filament.db recreates schema"""
-        from web.service.filament import FilamentStore
-        import tempfile
         import os
+        import tempfile
+
+        from web.service.filament import FilamentStore
 
         with tempfile.NamedTemporaryFile(delete=False, suffix=".db") as tmp:
             db_path = tmp.name
@@ -199,13 +195,11 @@ class TestPartialUploadRecovery:
         """Partial upload cleans up temp files on network failure"""
         # Simulate upload interrupted at 50%
         # Assert temp files cleaned up
-        pass
 
     def test_upload_progress_reset_after_failure(self):
         """Upload progress resets after failure"""
         # Start upload, fail at 50%, retry
         # Progress should start from 0, not 50
-        pass
 
 
 class TestServiceDependencyFailure:
@@ -230,7 +224,6 @@ class TestServiceDependencyFailure:
         """TimelapseService handles MqttQueue being offline"""
         # Timelapse depends on MQTT for print events
         # Should handle MQTT disconnect gracefully
-        pass
 
 
 class TestConcurrentServiceRestarts:
@@ -252,13 +245,11 @@ class TestConcurrentServiceRestarts:
 
         # Trigger simultaneous restart
         # Should not deadlock
-        pass
 
     def test_cascade_restart_detection(self):
         """Detect and prevent cascade service restarts"""
         # Service A restart triggers Service B restart
         # Should be detected and handled gracefully
-        pass
 
 
 class TestStatePreservation:
@@ -266,10 +257,9 @@ class TestStatePreservation:
 
     def test_timelapse_resume_after_restart(self):
         """Timelapse resumes from .meta file after service restart"""
-        from web.service.timelapse import TimelapseService
-        import tempfile
-        import os
         import json
+        import os
+        import tempfile
 
         with tempfile.TemporaryDirectory() as tmpdir:
             # Create .meta file
@@ -294,7 +284,6 @@ class TestStatePreservation:
             # Simulate service restart and resume
             # TimelapseService should detect .meta and resume
             # (Implementation test: check actual resume logic)
-            pass
 
     def test_print_state_preserved_in_history_db(self):
         """Print state written to history.db survives restart"""
@@ -333,7 +322,6 @@ class TestErrorLogging:
         """Database errors logged with helpful context"""
         # Trigger DB error
         # Assert log includes: DB path, operation, error message
-        pass
 
 
 class TestGracefulShutdown:
@@ -343,16 +331,13 @@ class TestGracefulShutdown:
         """Service shutdown during file upload doesn't corrupt state"""
         # Start upload, trigger shutdown mid-upload
         # Should cleanly abort upload
-        pass
 
     def test_shutdown_during_timelapse_assembly(self):
         """Shutdown during ffmpeg timelapse assembly is safe"""
         # Start assembly, trigger shutdown
         # Should kill ffmpeg gracefully
-        pass
 
     def test_shutdown_with_pending_notifications(self):
         """Shutdown with pending Apprise notifications doesn't lose data"""
         # Queue notification, shutdown before sent
         # Should either send or save for retry
-        pass

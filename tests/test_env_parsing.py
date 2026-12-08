@@ -21,7 +21,6 @@ from cli.model import (
 )
 from web.service.history import PrintHistory
 
-
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
 
@@ -164,6 +163,7 @@ def test_web_import_survives_bad_filament_timing_env():
     )
     result = subprocess.run(
         [sys.executable, "-c", code],
+        check=False,
         cwd=REPO_ROOT,
         env=env,
         capture_output=True,

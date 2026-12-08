@@ -4,12 +4,11 @@ from contextlib import contextmanager
 from datetime import datetime
 from types import SimpleNamespace
 
-from cli.model import Account, Config, Printer
 from simple_websocket.errors import ConnectionClosed
 
 import web as web_module
+from cli.model import Account, Config, Printer
 from web.lib.service import RunState
-
 
 API_KEY = "secret-key-123456"
 

@@ -16,7 +16,6 @@ from datetime import datetime
 import web.camera
 import web.timelapse_settings
 
-
 _DEFAULT_INTERVAL_SEC = 30
 _DEFAULT_MAX_VIDEOS = 10
 _SNAPSHOT_TIMEOUT = 10
@@ -850,7 +849,6 @@ class TimelapseService:
     def _take_snapshot(self):
         """Capture a single frame using ffmpeg."""
         import web
-        from web import app  # Lazy import to avoid circular deps
 
         ffmpeg_path = _resolve_ffmpeg_path()
         if not ffmpeg_path:
@@ -1355,7 +1353,7 @@ class TimelapseService:
             return None
 
         try:
-            result = subprocess.run(
+            result = subprocess.run(  # noqa: PLW1510  return code checked below
                 [
                     ffmpeg_path,
                     "-loglevel",
@@ -1374,8 +1372,7 @@ class TimelapseService:
                     "+faststart",
                     output_path,
                 ],
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
+                capture_output=True,
                 timeout=120,
             )
             if result.returncode == 0 and os.path.exists(output_path):

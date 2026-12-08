@@ -1,7 +1,8 @@
 import base64
 import json
-import requests
 from pathlib import Path
+
+import requests
 from Cryptodome.Cipher import AES
 from Cryptodome.PublicKey import ECC
 from Cryptodome.Util.Padding import pad

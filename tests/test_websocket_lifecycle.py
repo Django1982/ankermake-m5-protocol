@@ -5,10 +5,6 @@ import contextlib
 import json
 from types import SimpleNamespace
 
-import web as web_module
-import web.lib.service as service_mod
-from web.lib.service import RunState, ServiceManager
-
 from test_websockets_and_debug import (
     FakeServices,
     FakeSock,
@@ -16,6 +12,10 @@ from test_websockets_and_debug import (
     _restore_app_state,
     _ws_handler,
 )
+
+import web as web_module
+import web.lib.service as service_mod
+from web.lib.service import RunState, ServiceManager
 
 
 class _QuietService:

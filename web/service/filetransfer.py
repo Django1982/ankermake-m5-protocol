@@ -2,22 +2,21 @@ import logging
 import time
 import uuid
 
-from ..lib.service import Service
-from .. import app, borrow_mqtt
-
+import cli.pppp
+import cli.util
+from cli.util import extract_filament_info, extract_layer_count, patch_gcode_time
 from libflagship.pppp import FileTransfer
 from libflagship.ppppapi import FileUploadInfo, PPPPError
 
-import cli.util
-import cli.pppp
-from cli.util import patch_gcode_time, extract_filament_info, extract_layer_count
+from .. import app, borrow_mqtt
+from ..lib.service import Service
 from .pppp import reserve_session
 
 log = logging.getLogger(__name__)
 
 from libflagship.notifications.events import EVENT_GCODE_UPLOADED
-from ..notifications import AppriseNotifier, format_bytes
 
+from ..notifications import AppriseNotifier, format_bytes
 
 # How long to wait for the PPPP thread before closing its socket anyway.
 _PPPP_STOP_TIMEOUT = 5.0

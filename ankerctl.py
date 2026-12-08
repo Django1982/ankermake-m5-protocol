@@ -1,39 +1,38 @@
 #!/usr/bin/env python3
 
+import getpass
 import json
+import logging
+import platform
 import secrets
 import uuid
-import click
-import platform
-import getpass
 import webbrowser
-import logging
-from datetime import datetime, timedelta
+
+import click
 
 log = logging.getLogger("main")
 
-from os import path, environ
+from os import environ, path
+
 from rich import print  # you need python3
 from tqdm import tqdm
 
-import cli.config
-import cli.model
-import cli.logfmt
-import cli.mqtt
-import cli.util
-import cli.pppp
 import cli.checkver  # check python version
+import cli.config
 import cli.countrycodes
-
+import cli.logfmt
+import cli.model
+import cli.mqtt
+import cli.pppp
+import cli.util
 import libflagship.httpapi
 import libflagship.logincache
 import libflagship.seccode
-
-from libflagship.util import enhex
 from cli.util import patch_gcode_time
 from libflagship.mqtt import MqttMsgType
-from libflagship.pppp import PktLanSearch, PktPunchPkt, P2PCmdType, P2PSubCmdType, FileTransfer
+from libflagship.pppp import FileTransfer, P2PCmdType, P2PSubCmdType
 from libflagship.ppppapi import FileUploadInfo, PPPPError
+from libflagship.util import enhex
 
 
 def mqtt_topic_direction(topic):
@@ -75,7 +74,7 @@ class Environment:
 pass_env = click.make_pass_decorator(Environment)
 
 
-@click.group(context_settings=dict(help_option_names=["-h", "--help"]))
+@click.group(context_settings={"help_option_names": ["-h", "--help"]})
 @click.option(
     "--pppp-dump",
     required=False,
@@ -122,7 +121,9 @@ def main(ctx, pppp_dump, insecure, mqtt_ca_cert, verbose, quiet, printer):
 
     import os
 
-    log_dir = environ.get("ANKERCTL_LOG_DIR", "/logs" if os.path.isdir("/logs") else None)
+    log_dir = environ.get("ANKERCTL_LOG_DIR")
+    if log_dir is None and os.path.isdir("/logs"):
+        log_dir = "/logs"
     cli.logfmt.setup_logging(levels[env.level], log_dir=log_dir)
 
     if insecure:
@@ -576,9 +577,10 @@ def _find_login_file():
                 if path.isfile(winfileloc):
                     try:
                         with open(winfileloc, "rb") as probe:
-                            if winfileloc.lower().endswith((".ldb", ".log")):
-                                if not libflagship.logincache.has_webview_session_marker(probe.read()):
-                                    continue
+                            if winfileloc.lower().endswith(
+                                (".ldb", ".log")
+                            ) and not libflagship.logincache.has_webview_session_marker(probe.read()):
+                                continue
                     except OSError:
                         continue
                     return open(winfileloc, "rb")

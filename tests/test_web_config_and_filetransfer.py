@@ -6,12 +6,12 @@ from types import SimpleNamespace
 
 import pytest
 
+import web.platform as web_platform
 from cli.model import Account, Config, Printer
 from libflagship.httpapi import APIError
 from web import app
 from web.config import ConfigImportError, config_import, config_login, config_show
 from web.service.filetransfer import FileTransferService
-import web.platform as web_platform
 
 
 def _config():

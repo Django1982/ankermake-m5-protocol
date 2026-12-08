@@ -3,20 +3,22 @@ Test suite for libflagship/httpapi.py - HTTP API Client
 Tests authentication, region selection, error handling
 """
 
+from unittest.mock import MagicMock, Mock, patch
+
 import pytest
-from unittest.mock import Mock, patch, MagicMock
+
 from libflagship.httpapi import (
     AnkerHTTPApi,
     AnkerHTTPAppApiV1,
-    AnkerHTTPPassportApiV1,
-    AnkerHTTPPassportApiV2,
     AnkerHTTPHubApiV1,
     AnkerHTTPHubApiV2,
+    AnkerHTTPPassportApiV1,
+    AnkerHTTPPassportApiV2,
     APIError,
-    require_auth_token,
-    unwrap_api,
     _find_closest_host,
     _measure_host_connect_time,
+    require_auth_token,
+    unwrap_api,
 )
 
 

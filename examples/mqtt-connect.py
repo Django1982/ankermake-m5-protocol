@@ -5,12 +5,11 @@ import sys  # nopep8
 sys.path.append("..")  # nopep8
 
 import argparse
-import json
+
 from rich import print
 
-from libflagship.util import enhex, unhex
-from libflagship.mqtt import MqttMsg
 from libflagship.mqttapi import AnkerMQTTBaseClient
+from libflagship.util import enhex, unhex
 
 
 # inherit from AnkerMQTTBaseClient, and override event handling.
@@ -19,7 +18,7 @@ class AnkerMQTTClient(AnkerMQTTBaseClient):
         print("[*] Connected to mqtt")
 
     def on_message(self, client, userdata, msg, pkt, tail):
-        print(f"TOPIC \[{msg.topic}]")
+        print(rf"TOPIC \[{msg.topic}]")
         sys.stdout.buffer.write(enhex(msg.payload[:]).encode() + b"\n")
 
         print(pkt)
@@ -54,7 +53,7 @@ def parse_args():
     args = parser.parse_args()
     if args.auth and len(args.auth) != 48:
         print("ERROR: Auth token must be 48 characters")
-        exit()
+        sys.exit()
 
     return args
 
@@ -103,10 +102,10 @@ def main():
     if not printer:
         print(f"ERROR: could not find printer [{args.printer}]")
         if printers:
-            print(f"Available printers:")
+            print("Available printers:")
             for printer in printers:
                 print(f"  {printer['station_sn']}")
-        exit()
+        sys.exit()
 
     print("[*] Connecting to mqtt..")
     # collect mqtt arguments

@@ -1,11 +1,12 @@
-import sys
-import os
 import json
+import os
+import sys
 from pathlib import Path
 
 sys.path.append(os.getcwd())
-import libflagship.weblogin
 import logging
+
+import libflagship.weblogin
 
 # setup logging to see what's happening
 logging.basicConfig(level=logging.DEBUG)

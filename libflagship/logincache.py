@@ -5,7 +5,7 @@ import urllib.parse
 
 import Cryptodome.Cipher.AES
 
-from libflagship.util import unhex, b64d
+from libflagship.util import b64d, unhex
 
 cachekey = unhex("1b55f97793d58864571e1055838cac97")
 
@@ -76,8 +76,8 @@ def _iter_webview_fragment_candidates(fragment):
     candidates = []
     seen = set()
     fraglen = len(fragment)
-    for left in range(0, 4):
-        for right in range(0, 4):
+    for left in range(4):
+        for right in range(4):
             end = fraglen - right if right else fraglen
             candidate = fragment[left:end]
             if len(candidate) < 12 or candidate in seen:
@@ -220,8 +220,8 @@ def load(data, key=cachekey):
 
     try:
         return json.loads(raw.strip())
-    except Exception as err:
+    except Exception:
         cache = _load_webview_session(data)
         if cache is not None:
             return cache
-        raise err
+        raise

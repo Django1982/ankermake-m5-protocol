@@ -1,13 +1,11 @@
 import atexit
-import logging as log
 import contextlib
-import threading
-import time
-
-from enum import Enum
-from threading import Thread, Event, Lock, RLock, current_thread
+import logging as log
 import queue
+import time
+from enum import Enum
 from queue import Queue
+from threading import Event, Lock, RLock, Thread, current_thread
 
 _SERVICE_MIN_ITERATION_SEC = 0.010
 _START_FAILURE_REPEAT_NOTICE_SECONDS = 10.0
@@ -603,11 +601,12 @@ class ServiceManager:
         with self._lock:
             svc = self.svcs[name]
             should_start = False
-            if self.refs[name] == 1:
-                should_start = True
-            elif not svc.wanted and svc.state == RunState.Stopped:
-                should_start = True
-            elif svc.state == RunState.Stopped:
+            if (
+                self.refs[name] == 1
+                or not svc.wanted
+                and svc.state == RunState.Stopped
+                or svc.state == RunState.Stopped
+            ):
                 should_start = True
 
             if should_start:

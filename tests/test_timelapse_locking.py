@@ -13,7 +13,7 @@ from types import SimpleNamespace
 
 import web
 import web.service.timelapse as timelapse_mod
-from web.service.timelapse import TimelapseService, _IN_PROGRESS_SUBDIR
+from web.service.timelapse import _IN_PROGRESS_SUBDIR, TimelapseService
 
 
 class FakeConfigManager:

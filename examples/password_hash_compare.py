@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 import base64
 import hashlib
-import json
-import sys
-import unicodedata
 import hmac
+import json
 import os
 import re
+import sys
+import unicodedata
 from pathlib import Path
 
 from examples.decode_login_flow import cryptojs_decrypt

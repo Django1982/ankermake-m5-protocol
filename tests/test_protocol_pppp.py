@@ -1,5 +1,4 @@
 import socket
-
 from socket import AF_INET
 from types import SimpleNamespace
 
@@ -24,12 +23,12 @@ from libflagship.pppp import (
     Xzyh,
 )
 from libflagship.ppppapi import (
-    AnkerPPPPBaseApi,
-    Channel,
-    FileUploadInfo,
     PPPP_LAN_PORT,
     PPPP_SOCKET_RCVBUF,
     PPPP_SOCKET_SNDBUF,
+    AnkerPPPPBaseApi,
+    Channel,
+    FileUploadInfo,
     PPPPState,
 )
 

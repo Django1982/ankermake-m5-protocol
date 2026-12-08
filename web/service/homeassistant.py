@@ -11,7 +11,6 @@ import json
 import logging
 import os
 import threading
-import time
 import urllib.error
 import urllib.request
 
@@ -23,7 +22,6 @@ log = logging.getLogger("homeassistant")
 import paho.mqtt.client as paho_mqtt
 
 from cli.model import printer_model_name
-
 
 # ---------------------------------------------------------------------------
 # Default configuration

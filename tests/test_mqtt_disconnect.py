@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import paho.mqtt.client as paho
 import pytest
 
-import libflagship.mqttapi as mqttapi
+from libflagship import mqttapi
 from libflagship.mqttapi import AnkerMQTTBaseClient
 from web.lib.service import ServiceRestartSignal
 from web.service.mqtt import MqttQueue

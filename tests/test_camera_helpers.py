@@ -1,5 +1,5 @@
-from pathlib import Path
 import threading
+from pathlib import Path
 
 from web.camera import (
     CameraCaptureError,
@@ -216,7 +216,7 @@ def test_stop_external_mjpeg_stream_reaps_killed_ffmpeg_and_closes_pipe():
 def test_capture_snapshot_removes_output_file_when_ffmpeg_times_out(monkeypatch, tmp_path):
     import subprocess
 
-    import web.camera as camera
+    from web import camera
 
     output = tmp_path / "snap.jpg"
     output.write_bytes(b"")

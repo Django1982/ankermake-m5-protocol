@@ -1,6 +1,7 @@
 import binascii
-import crcmod
 import struct
+
+import crcmod
 
 
 def enhex(s):

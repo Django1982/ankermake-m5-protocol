@@ -5,11 +5,10 @@ from types import SimpleNamespace
 
 import pytest
 
-from cli.model import Account, Config, Printer
 import web as web_module
+from cli.model import Account, Config, Printer
 from web import app
 from web.service.filament import FilamentStore
-
 
 API_KEY = "secret-key-123456"
 
@@ -642,13 +641,12 @@ def test_filament_service_preheat_clamps_absurd_profile_temp(tmp_path):
 
     try:
         # Simulate a legacy database row that predates store-level validation.
-        with app.filaments._lock:
-            with app.filaments._connect() as conn:
-                cur = conn.execute(
-                    "INSERT INTO filaments (name, nozzle_temp_other_layer) VALUES (?, ?)",
-                    ("Absurd", 999999),
-                )
-                profile_id = cur.lastrowid
+        with app.filaments._lock, app.filaments._connect() as conn:
+            cur = conn.execute(
+                "INSERT INTO filaments (name, nozzle_temp_other_layer) VALUES (?, ?)",
+                ("Absurd", 999999),
+            )
+            profile_id = cur.lastrowid
         preheat = client.post(
             "/api/filaments/service/preheat",
             json={"profile_id": profile_id},
@@ -686,13 +684,12 @@ def test_filaments_apply_route_uses_per_printer_nozzle_ceiling(tmp_path):
 
     try:
         # Simulate a legacy database row that predates store-level validation.
-        with app.filaments._lock:
-            with app.filaments._connect() as conn:
-                cur = conn.execute(
-                    "INSERT INTO filaments (name, nozzle_temp_first_layer, bed_temp_first_layer) VALUES (?, ?, ?)",
-                    ("High Temp", 290, 130),
-                )
-                profile_id = cur.lastrowid
+        with app.filaments._lock, app.filaments._connect() as conn:
+            cur = conn.execute(
+                "INSERT INTO filaments (name, nozzle_temp_first_layer, bed_temp_first_layer) VALUES (?, ?, ?)",
+                ("High Temp", 290, 130),
+            )
+            profile_id = cur.lastrowid
         standard = client.post(
             f"/api/filaments/{profile_id}/apply",
             headers={"X-Api-Key": API_KEY},
@@ -961,7 +958,7 @@ def test_legacy_swap_worker_cancelled_mid_stage_cools_nozzle_last(tmp_path, monk
 def test_legacy_swap_unload_success_keeps_heat_for_manual_swap(tmp_path, monkeypatch):
     """The successful unload hands over to the manual swap step still hot."""
     sent = []
-    client, restore, background_calls, waits = _legacy_swap_harness(tmp_path, monkeypatch, sent)
+    client, restore, background_calls, _waits = _legacy_swap_harness(tmp_path, monkeypatch, sent)
     try:
         _start_legacy_swap(client)
         target, token = background_calls[0]
@@ -977,7 +974,7 @@ def test_legacy_swap_unload_success_keeps_heat_for_manual_swap(tmp_path, monkeyp
 def test_legacy_swap_confirm_cannot_spawn_two_load_workers(tmp_path, monkeypatch):
     """Two concurrent confirms must start exactly one load worker."""
     sent = []
-    client, restore, background_calls, waits = _legacy_swap_harness(tmp_path, monkeypatch, sent)
+    client, restore, background_calls, _waits = _legacy_swap_harness(tmp_path, monkeypatch, sent)
     barrier = threading.Barrier(2, timeout=5)
     real_get = web_module._filament_swap_state_get
     lock = threading.Lock()

@@ -1,36 +1,34 @@
-import os
-import socket
-import struct
-import string
 import hashlib
 import logging as log
+import os
+import socket
+import string
+import struct
 import time
-
-from enum import Enum
-from threading import Thread, Event, Lock, Condition
-from socket import AF_INET
 from dataclasses import dataclass
+from enum import Enum
+from socket import AF_INET
+from threading import Condition, Event, Lock, Thread
 
 from libflagship.cyclic import CyclicU16
 from libflagship.pppp import (
-    Type,
-    PktDrw,
-    PktDrwAck,
-    PktClose,
-    PktSessionReady,
-    PktAliveAck,
-    PktDevLgnAckCrc,
-    PktHelloAck,
-    PktP2pRdyAck,
-    PktP2pRdy,
-    PktLanSearch,
-    Host,
-    Message,
-    Xzyh,
     Aabb,
     FileTransferReply,
+    Host,
+    Message,
+    PktAliveAck,
+    PktClose,
+    PktDevLgnAckCrc,
+    PktDrw,
+    PktDrwAck,
+    PktHelloAck,
+    PktLanSearch,
+    PktP2pRdy,
+    PktP2pRdyAck,
+    PktSessionReady,
+    Type,
+    Xzyh,
 )
-
 
 PPPP_LAN_PORT = 32108
 PPPP_WAN_PORT = 32100
@@ -273,7 +271,7 @@ class Channel:
         # drop any packets we have already recieved
         if self.rx_ctr > index:
             if self.max_age_warn and (self.rx_ctr - index > self.max_age_warn):
-                log.warn(f"Dropping old packet: index {index} while expecting {self.rx_ctr}.")
+                log.warning(f"Dropping old packet: index {index} while expecting {self.rx_ctr}.")
             return
 
         # record packet in queue
@@ -545,7 +543,8 @@ class AnkerPPPPBaseApi(Thread):
             raise ConnectionResetError
 
         elif msg.type == Type.REPORT_SESSION_READY:
-            pkt = PktSessionReady(
+            # Built but never sent (unchanged behaviour); see the pull request for the question.
+            pkt = PktSessionReady(  # noqa: F841
                 duid=self.duid,
                 handle=-3,
                 max_handles=5,
@@ -588,10 +587,9 @@ class AnkerPPPPBaseApi(Thread):
             self.send(PktP2pRdyAck(duid=self.duid, host=self.host))
             self.state = PPPPState.Connected
 
-        elif msg.type == Type.PUNCH_PKT:
-            if self.state == PPPPState.Connecting:
-                self.send(PktClose())
-                self.send(PktP2pRdy(self.duid))
+        elif msg.type == Type.PUNCH_PKT and self.state == PPPPState.Connecting:
+            self.send(PktClose())
+            self.send(PktP2pRdy(self.duid))
 
     def recv(self, timeout=None):
         if self.state in {PPPPState.Idle, PPPPState.Disconnected}:
@@ -695,7 +693,7 @@ class AnkerPPPPApi(AnkerPPPPBaseApi):
         return aabb, data
 
     def recv_aabb_reply(self, chan=1, check=True, timeout=None):
-        aabb, data = self.recv_aabb(chan=chan, timeout=timeout)
+        _aabb, data = self.recv_aabb(chan=chan, timeout=timeout)
         if len(data) != 1:
             raise ValueError(f"Unexpected reply from aabb request: {data}")
 

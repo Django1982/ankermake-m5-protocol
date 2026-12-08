@@ -3,17 +3,15 @@ import json
 import logging
 import threading
 import time
-
 from collections import OrderedDict
 
-from ..lib.service import Service, ServiceRestartSignal, ServiceStoppedError
-from .. import app
-
+import cli.pppp
 from libflagship.pktdump import PacketWriter
-from libflagship.pppp import P2PCmdType, PktClose, Duid, Type, Xzyh, Aabb
+from libflagship.pppp import Aabb, Duid, P2PCmdType, PktClose, Type, Xzyh
 from libflagship.ppppapi import AnkerPPPPAsyncApi, PPPPState
 
-import cli.pppp
+from .. import app
+from ..lib.service import Service, ServiceRestartSignal, ServiceStoppedError
 
 log = logging.getLogger("pppp")
 
@@ -485,9 +483,8 @@ class PPPPService(Service):
             return
 
         chans = getattr(api, "chans", [])
-        if len(chans) > 1 and hasattr(chans[1], "skip_rx_gap"):
-            if chans[1].skip_rx_gap(max_queued=8):
-                self._drain_xzyh(chan=1)
+        if len(chans) > 1 and hasattr(chans[1], "skip_rx_gap") and chans[1].skip_rx_gap(max_queued=8):
+            self._drain_xzyh(chan=1)
 
         if not msg or msg.type != Type.DRW:
             return

@@ -1,10 +1,13 @@
-import logging as log
-import requests
 import functools
-import json
 import hashlib
-import time
+import json
+import logging as log
 import socket
+import time
+from typing import ClassVar
+
+import requests
+
 from libflagship.megajank import ecdh_encrypt_login_password
 
 
@@ -82,7 +85,7 @@ def unwrap_api(func):
 
 class AnkerHTTPApi:
     scope = None
-    hosts = {
+    hosts: ClassVar[dict[str, str]] = {
         "eu": "make-app-eu.ankermake.com",
         "us": "make-app.ankermake.com",
     }

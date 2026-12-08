@@ -5,7 +5,7 @@ import libflagship.logincache
 
 
 def os_platform(os_family: str):
-    if os_family.startswith("Mac OS") or os_family.startswith("Darwin"):
+    if os_family.startswith(("Mac OS", "Darwin")):
         return "macos"
     elif os_family.startswith("Windows"):
         return "windows"

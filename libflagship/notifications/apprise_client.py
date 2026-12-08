@@ -295,7 +295,7 @@ class AppriseClient:
                         continue
 
                     suffix = os.path.splitext(urlparse(item).path)[1]
-                    temp_file = tempfile.NamedTemporaryFile(delete=False, suffix=suffix)
+                    temp_file = tempfile.NamedTemporaryFile(delete=False, suffix=suffix)  # noqa: SIM115  closed below; removed in finally
                     temp_paths.append(temp_file.name)  # removed in finally, even if the download fails
                     written = 0
                     try:
@@ -313,7 +313,7 @@ class AppriseClient:
                         continue
 
                     filename = _attachment_name_from_url(item)
-                    fp = open(temp_file.name, "rb")
+                    fp = open(temp_file.name, "rb")  # noqa: SIM115  closed with file_handles after sending
                     file_handles.append(fp)
                     files[f"attach{attach_index}"] = (filename, fp)
                     attach_index += 1
@@ -322,7 +322,7 @@ class AppriseClient:
                     if not _allowed_local_attachment(path):
                         log.warning("Apprise attachment refused: only temporary files may be attached")
                         continue
-                    fp = open(path, "rb")
+                    fp = open(path, "rb")  # noqa: SIM115  closed with file_handles after sending
                     file_handles.append(fp)
                     files[f"attach{attach_index}"] = (os.path.basename(path), fp)
                     attach_index += 1

@@ -2,8 +2,8 @@ from contextlib import contextmanager
 from datetime import datetime
 from types import SimpleNamespace
 
-from cli.model import Account, Config, Printer
 import web as web_module
+from cli.model import Account, Config, Printer
 from web import app
 
 

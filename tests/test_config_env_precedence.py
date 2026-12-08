@@ -10,7 +10,6 @@ import pytest
 import cli.model
 from cli.model import Account, Config
 
-
 ENV_VARS = (
     "ANKERCTL_ENV_OVERRIDES_CONFIG",
     "TIMELAPSE_ENABLED",

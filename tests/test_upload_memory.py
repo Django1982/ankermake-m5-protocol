@@ -14,10 +14,9 @@ import tempfile
 import tracemalloc
 from types import SimpleNamespace
 
+import _gcode_oracle_v1_11_1 as oracle
 import pytest
 
-import _gcode_oracle_v1_11_1 as oracle
-import cli.util
 from cli.util import (
     extract_filament_info,
     extract_gcode_thumbnail,
@@ -132,7 +131,7 @@ def test_read_upload_equals_read_then_patch(name):
 
 
 def _spooled(data):
-    spool = tempfile.SpooledTemporaryFile(max_size=1024)  # on disk, like Werkzeug for big uploads
+    spool = tempfile.SpooledTemporaryFile(max_size=1024)  # noqa: SIM115  returned; on disk, like Werkzeug
     spool.write(data)
     spool.seek(0)
     return spool

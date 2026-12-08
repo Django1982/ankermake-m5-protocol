@@ -1,9 +1,9 @@
 import logging
+import os
 from pathlib import Path
 from types import SimpleNamespace
 
 import click
-import os
 from click.testing import CliRunner
 
 import ankerctl
