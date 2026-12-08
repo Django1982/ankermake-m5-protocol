@@ -1,25 +1,24 @@
 import base64
-import re
-import sys
-import os
-import time
-import click
 import json
 import logging as log
-from flask import make_response, abort
+import os
+import re
+import sys
+import time
+
+import click
+from flask import abort, make_response
 
 from cli.model import DEFAULT_UPLOAD_RATE_MBPS, UPLOAD_RATE_MBPS_CHOICES
+
 
 def require_python_version(major, minor):
     vi = sys.version_info
     if vi.major < major or vi.minor < minor:
         sys.stderr.write(
-            "ERROR: Python version too old (%d.%d required but %d.%d installed)\n" % (
-                major, minor,
-                vi.major, vi.minor
-            )
+            f"ERROR: Python version too old ({major}.{minor} required but {vi.major}.{vi.minor} installed)\n"
         )
-        exit(1)
+        sys.exit(1)
 
 
 def json_key_value(str):
@@ -55,7 +54,6 @@ class EnumType(click.ParamType):
 
 
 class FileSizeType(click.ParamType):
-
     name = "filesize"
 
     def convert(self, value, param, ctx):
@@ -66,7 +64,7 @@ class FileSizeType(click.ParamType):
                 "Invalid file size: use a whole number of bytes or a {k,m,g,t}[b] suffix "
                 "(examples: 1, 1337kb, 42mb, 17gb)",
                 param,
-                ctx
+                ctx,
             )
 
         num = int(match.group(1))
@@ -126,7 +124,7 @@ def iter_chunks(data, chunksize):
     """
     view = memoryview(data)
     for start in range(0, len(view), chunksize):
-        yield bytes(view[start:start + chunksize])
+        yield bytes(view[start : start + chunksize])
 
 
 def split_chunks(data, chunksize):
@@ -212,7 +210,7 @@ def normalize_gcode_lines(gcode: str) -> list[str]:
 
 
 _TIME_PATTERN = re.compile(r";\s*estimated printing time[^=]*=\s*(.*)", re.IGNORECASE)
-_TIME_UNITS   = {"d": 86400, "h": 3600, "m": 60, "s": 1}
+_TIME_UNITS = {"d": 86400, "h": 3600, "m": 60, "s": 1}
 
 
 def _parse_time_seconds(time_str):
@@ -262,7 +260,7 @@ def _iter_gcode_lines(data, errors="replace", blocks=None):
     byte offset, exact for ``errors="surrogateescape"``.  ``blocks`` overrides the block
     source (used for streams).
     """
-    for block_offset, block in (blocks if blocks is not None else _iter_line_blocks(data)):
+    for block_offset, block in blocks if blocks is not None else _iter_line_blocks(data):
         text = block.decode("utf-8", errors)
         char = 0
         for piece in text.splitlines(keepends=True):
@@ -371,9 +369,7 @@ def read_upload(stream, block_size=1 << 20):
     stream.seek(0)
 
     try:
-        patch = _find_time_patch(
-            _iter_gcode_lines(None, errors="surrogateescape", blocks=_iter_stream_blocks(stream))
-        )
+        patch = _find_time_patch(_iter_gcode_lines(None, errors="surrogateescape", blocks=_iter_stream_blocks(stream)))
     except Exception:
         patch = None
     size = stream.seek(0, 2)
@@ -391,7 +387,7 @@ def read_upload(stream, block_size=1 << 20):
     for limit, shift in ((offset, 0), (size, len(marker))):
         while pos < limit:
             want = min(block_size, limit - pos)
-            target = view[pos + shift:pos + shift + want]
+            target = view[pos + shift : pos + shift + want]
             if readinto is not None:
                 got = readinto(target)  # straight into the result: no intermediate block
             else:
@@ -402,7 +398,7 @@ def read_upload(stream, block_size=1 << 20):
                 raise EOFError("upload stream ended early")
             pos += got
         if shift == 0 and marker:
-            view[offset:offset + len(marker)] = marker
+            view[offset : offset + len(marker)] = marker
     return out
 
 

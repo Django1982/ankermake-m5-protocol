@@ -3,6 +3,7 @@
 An empty or malformed numeric environment variable must fall back to the
 default with a warning instead of raising at import or config-load time.
 """
+
 import math
 import os
 import subprocess
@@ -19,7 +20,6 @@ from cli.model import (
     default_timelapse_config,
 )
 from web.service.history import PrintHistory
-
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
@@ -76,10 +76,13 @@ def test_env_warning_is_logged_once_per_variable_and_value(caplog):
     assert caplog.text.count("ANKERCTL_TEST_INT") == 1
 
 
-@pytest.mark.parametrize("name", [
-    "TIMELAPSE_INTERVAL_SEC",
-    "TIMELAPSE_MAX_VIDEOS",
-])
+@pytest.mark.parametrize(
+    "name",
+    [
+        "TIMELAPSE_INTERVAL_SEC",
+        "TIMELAPSE_MAX_VIDEOS",
+    ],
+)
 @pytest.mark.parametrize("raw", ["", "not-a-number"])
 def test_timelapse_defaults_survive_bad_env(monkeypatch, name, raw):
     monkeypatch.setenv(name, raw)
@@ -94,15 +97,18 @@ def test_home_assistant_defaults_survive_bad_port(monkeypatch, raw):
     assert default_home_assistant_config()["mqtt_port"] == 1883
 
 
-@pytest.mark.parametrize("name,key,expected", [
-    ("FILAMENT_MANUAL_SWAP_PREHEAT_TEMP_C", "manual_swap_preheat_temp_c", 180),
-    ("FILAMENT_QUICK_MOVE_LENGTH_MM", "quick_move_length_mm", 40.0),
-    ("FILAMENT_SWAP_PRIME_LENGTH_MM", "swap_prime_length_mm", 10.0),
-    ("FILAMENT_SWAP_UNLOAD_LENGTH_MM", "swap_unload_length_mm", 40.0),
-    ("FILAMENT_SWAP_LOAD_LENGTH_MM", "swap_load_length_mm", 120.0),
-    ("FILAMENT_SWAP_HOME_PAUSE_S", "swap_home_pause_s", 70.0),
-    ("FILAMENT_SWAP_HOME_SETTLE_S", "swap_home_pause_s", 70.0),
-])
+@pytest.mark.parametrize(
+    "name,key,expected",
+    [
+        ("FILAMENT_MANUAL_SWAP_PREHEAT_TEMP_C", "manual_swap_preheat_temp_c", 180),
+        ("FILAMENT_QUICK_MOVE_LENGTH_MM", "quick_move_length_mm", 40.0),
+        ("FILAMENT_SWAP_PRIME_LENGTH_MM", "swap_prime_length_mm", 10.0),
+        ("FILAMENT_SWAP_UNLOAD_LENGTH_MM", "swap_unload_length_mm", 40.0),
+        ("FILAMENT_SWAP_LOAD_LENGTH_MM", "swap_load_length_mm", 120.0),
+        ("FILAMENT_SWAP_HOME_PAUSE_S", "swap_home_pause_s", 70.0),
+        ("FILAMENT_SWAP_HOME_SETTLE_S", "swap_home_pause_s", 70.0),
+    ],
+)
 def test_filament_defaults_survive_bad_env(monkeypatch, name, key, expected):
     monkeypatch.setenv(name, "bogus")
     assert default_filament_service_config()[key] == expected
@@ -157,6 +163,7 @@ def test_web_import_survives_bad_filament_timing_env():
     )
     result = subprocess.run(
         [sys.executable, "-c", code],
+        check=False,
         cwd=REPO_ROOT,
         env=env,
         capture_output=True,

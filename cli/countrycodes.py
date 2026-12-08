@@ -249,7 +249,7 @@ country_codes = [
     {"c": "EH", "n": "Western Sahara"},
     {"c": "YE", "n": "Yemen"},
     {"c": "ZM", "n": "Zambia"},
-    {"c": "ZW", "n": "Zimbabwe"}
+    {"c": "ZW", "n": "Zimbabwe"},
 ]
 
 
@@ -257,7 +257,7 @@ def code_to_country(code):
     if isinstance(code, str):
         code = code.upper()
     try:
-        result = next((entry["n"] for entry in country_codes if entry["c"] == code))
+        result = next(entry["n"] for entry in country_codes if entry["c"] == code)
     except StopIteration:
         result = None
     return result

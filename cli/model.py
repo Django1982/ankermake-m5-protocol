@@ -1,12 +1,13 @@
 import json
 import logging as log
 import os
-from datetime import datetime
 from dataclasses import MISSING, dataclass, field
-from platformdirs import PlatformDirs
-from libflagship.util import unhex, enhex
-from cli.env import env_float, env_int
+from datetime import datetime
 
+from platformdirs import PlatformDirs
+
+from cli.env import env_float, env_int
+from libflagship.util import enhex, unhex
 
 DEFAULT_UPLOAD_RATE_MBPS = 10
 UPLOAD_RATE_MBPS_CHOICES = (5, 10, 25, 50, 100)
@@ -237,13 +238,15 @@ def apply_config_env_precedence(section, stored, merged):
             log.warning(
                 "Environment variable %s is ignored: %s.%s in the config file takes precedence. "
                 "Set %s=1 to let the environment win (this becomes the default in v2.0.0).",
-                name, section, key, ENV_OVERRIDES_CONFIG_ENVVAR,
+                name,
+                section,
+                key,
+                ENV_OVERRIDES_CONFIG_ENVVAR,
             )
     return merged
 
 
 class Serialize:
-
     @classmethod
     def from_dict(cls, data):
         res = {}

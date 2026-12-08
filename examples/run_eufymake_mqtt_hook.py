@@ -42,11 +42,15 @@ def main() -> int:
     script.on("message", on_message)
     script.load()
 
-    print(json.dumps({
-        "type": "attached",
-        "target": args.pid if args.pid is not None else args.process_name,
-        "script": str(script_path),
-    }))
+    print(
+        json.dumps(
+            {
+                "type": "attached",
+                "target": args.pid if args.pid is not None else args.process_name,
+                "script": str(script_path),
+            }
+        )
+    )
     sys.stdout.flush()
 
     try:

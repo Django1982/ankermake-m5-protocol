@@ -13,7 +13,10 @@ def test_countrycodes_snapshot_guard():
     assert by_code["DE"] == "Germany"
     assert by_code["US"] == "United States"
     assert by_code["JP"] == "Japan"
-    assert hashlib.sha256(normalized.encode()).hexdigest() == "efe89ec0eb41a86eeb0b1254ccc5c8f3868f1194120984d8b306584a7d11a037"
+    assert (
+        hashlib.sha256(normalized.encode()).hexdigest()
+        == "efe89ec0eb41a86eeb0b1254ccc5c8f3868f1194120984d8b306584a7d11a037"
+    )
 
 
 _STATIC = Path(__file__).resolve().parent.parent / "static"
@@ -53,9 +56,11 @@ def test_http_error_message_prefers_server_error_and_falls_back_to_status():
     import re
 
     js = _ankersrv_js()
-    match = re.search(r"^    function httpErrorMessage\(resp, data\) \{\n.*?^    \}\n", js, re.M | re.S)
+    match = re.search(r"^    function httpErrorMessage\(resp, data\) \{\n.*?^    \}\n", js, re.MULTILINE | re.DOTALL)
     assert match, "httpErrorMessage() not found at closure level"
-    script = match.group(0) + """
+    script = (
+        match.group(0)
+        + """
 const cases = [
   [{status: 401, statusText: ""}, {error: "Unauthorized: valid API key required"}],
   [{status: 502, statusText: ""}, {}],
@@ -65,6 +70,7 @@ const cases = [
 ];
 console.log(JSON.stringify(cases.map(([r, d]) => httpErrorMessage(r, d))));
 """
+    )
     assert json.loads(_run_node(script)) == [
         "Unauthorized: valid API key required",
         "HTTP 502",

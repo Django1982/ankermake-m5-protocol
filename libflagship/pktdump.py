@@ -1,9 +1,9 @@
 from datetime import datetime
+
 from .util import enhex
 
 
 class PacketWriter:
-
     def __init__(self, fd):
         self.fd = fd
 
@@ -13,7 +13,7 @@ class PacketWriter:
 
     @classmethod
     def open(cls, filename, append=True):
-        fd = open(filename, "a" if append else "w")
+        fd = open(filename, "a" if append else "w")  # noqa: SIM115  owned by the instance; see close()
         fd.write(f"# ========== {cls.timestamp()} Logging starts ==========\n")
         return cls(fd)
 

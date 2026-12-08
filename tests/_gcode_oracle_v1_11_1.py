@@ -11,7 +11,7 @@ import re
 log = logging.getLogger(__name__)
 
 _TIME_PATTERN = re.compile(r";\s*estimated printing time[^=]*=\s*(.*)", re.IGNORECASE)
-_TIME_UNITS   = {"d": 86400, "h": 3600, "m": 60, "s": 1}
+_TIME_UNITS = {"d": 86400, "h": 3600, "m": 60, "s": 1}
 
 
 def _parse_time_seconds(time_str):

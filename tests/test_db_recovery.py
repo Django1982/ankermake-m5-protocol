@@ -40,10 +40,9 @@ def _populate(make, path):
     """
     store = make(path)
     store.close()
-    with contextlib.closing(sqlite3.connect(path)) as conn:
-        with conn:
-            conn.execute("CREATE TABLE IF NOT EXISTS canary (v TEXT)")
-            conn.execute("INSERT INTO canary VALUES ('keep me')")
+    with contextlib.closing(sqlite3.connect(path)) as conn, conn:
+        conn.execute("CREATE TABLE IF NOT EXISTS canary (v TEXT)")
+        conn.execute("INSERT INTO canary VALUES ('keep me')")
     store = make(path)
     cls = type(store)
     store.close()

@@ -81,7 +81,6 @@ class CyclicU16(int):
 
 
 class TestCyclic(unittest.TestCase):
-
     def test_equal(self):
         C = CyclicU16
 

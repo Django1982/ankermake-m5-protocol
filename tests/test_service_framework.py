@@ -2,7 +2,6 @@ import time
 from contextlib import contextmanager
 from queue import Queue
 from threading import Event, Thread, Timer
-from types import SimpleNamespace
 
 import pytest
 
@@ -203,12 +202,11 @@ def test_attempt_run_floor_prevents_busy_loop():
     elapsed = _time.monotonic() - t0
 
     svc.shutdown()
-    assert elapsed >= 0.009, f"_attempt_run returned in {elapsed*1000:.1f} ms, expected >= 10 ms"
+    assert elapsed >= 0.009, f"_attempt_run returned in {elapsed * 1000:.1f} ms, expected >= 10 ms"
 
 
 def test_service_wake_cancels_holdoff():
     """wake() must expire the holdoff so the service thread doesn't wait."""
-    from datetime import datetime, timedelta
 
     svc = DummyService()
     # Set a long holdoff
@@ -310,11 +308,13 @@ def test_concurrent_restart_leaves_service_running():
 
 def test_service_restart_signal_default_delay():
     from web.lib.service import ServiceRestartSignal
+
     sig = ServiceRestartSignal("test")
     assert sig.delay == 1.0
 
 
 def test_service_restart_signal_custom_delay():
     from web.lib.service import ServiceRestartSignal
+
     sig = ServiceRestartSignal("test", delay=120.0)
     assert sig.delay == 120.0

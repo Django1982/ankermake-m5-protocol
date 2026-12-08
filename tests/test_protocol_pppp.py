@@ -1,5 +1,4 @@
 import socket
-
 from socket import AF_INET
 from types import SimpleNamespace
 
@@ -23,7 +22,15 @@ from libflagship.pppp import (
     Version,
     Xzyh,
 )
-from libflagship.ppppapi import AnkerPPPPBaseApi, Channel, FileUploadInfo, PPPP_LAN_PORT, PPPP_SOCKET_RCVBUF, PPPP_SOCKET_SNDBUF, PPPPState
+from libflagship.ppppapi import (
+    PPPP_LAN_PORT,
+    PPPP_SOCKET_RCVBUF,
+    PPPP_SOCKET_SNDBUF,
+    AnkerPPPPBaseApi,
+    Channel,
+    FileUploadInfo,
+    PPPPState,
+)
 
 
 def _host(addr="192.168.1.25", port=32108):
@@ -221,8 +228,8 @@ def test_pppp_open_configures_udp_socket_buffers(monkeypatch):
     assert (socket.SOL_SOCKET, socket.SO_RCVBUF, PPPP_SOCKET_RCVBUF) in created[0].calls
     assert (socket.SOL_SOCKET, socket.SO_SNDBUF, PPPP_SOCKET_SNDBUF) in created[0].calls
     assert (socket.SOL_SOCKET, socket.SO_BROADCAST, 1) in created[1].calls
-    assert created[0].binds == [('', 0)]
-    assert created[1].binds == [('', 0)]
+    assert created[0].binds == [("", 0)]
+    assert created[1].binds == [("", 0)]
     assert all(opt != socket.SO_REUSEADDR for _, opt, _ in created[0].calls)
 
 
@@ -275,10 +282,12 @@ class _PacketSocket:
 
 def test_lan_recv_ignores_other_printer_before_parsing_or_redirecting(monkeypatch):
     peer = "192.168.1.20"
-    sock = _PacketSocket([
-        (b"not even a PPPP packet", ("192.168.1.21", 32108)),
-        (PktLanSearch().pack(), (peer, 32100)),
-    ])
+    sock = _PacketSocket(
+        [
+            (b"not even a PPPP packet", ("192.168.1.21", 32108)),
+            (PktLanSearch().pack(), (peer, 32100)),
+        ]
+    )
     monkeypatch.setattr("libflagship.ppppapi._configure_udp_socket", lambda *a, **kw: sock)
     # Avoid allocating an unused real socket when replacing its configuration.
     monkeypatch.setattr("libflagship.ppppapi.socket.socket", lambda *a: sock)
@@ -306,10 +315,12 @@ def test_lan_recv_foreign_packets_do_not_reset_timeout_or_change_peer(monkeypatc
 
 
 def test_discovery_recv_accepts_multiple_printers():
-    sock = _PacketSocket([
-        (PktPunchPkt(duid=_duid()).pack(), ("192.168.1.20", 32108)),
-        (PktPunchPkt(duid=_duid()).pack(), ("192.168.1.21", 32108)),
-    ])
+    sock = _PacketSocket(
+        [
+            (PktPunchPkt(duid=_duid()).pack(), ("192.168.1.20", 32108)),
+            (PktPunchPkt(duid=_duid()).pack(), ("192.168.1.21", 32108)),
+        ]
+    )
     api = AnkerPPPPBaseApi(sock, None, ("255.255.255.255", PPPP_LAN_PORT))
     api.state = PPPPState.Connected
     for peer in ["192.168.1.20", "192.168.1.21"]:

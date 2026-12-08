@@ -18,20 +18,21 @@ Functions:
 Returns:
 - config_output: A formatted string containing the configuration information.
 """
+
 import json
 
-import libflagship.httpapi
-import libflagship.logincache
-
-import cli.util
 import cli.config
 import cli.countrycodes
+import cli.util
+import libflagship.httpapi
+import libflagship.logincache
 
 
 class ConfigImportError(Exception):
     """
     Raised when there is an error with the config api.
     """
+
     def __init__(self, *args, **kwargs):
         if "captcha" in kwargs:
             self.captcha = kwargs["captcha"]
@@ -60,7 +61,7 @@ def config_show(config: object):
   auth_token: {config.account.auth_token[:10]}...[REDACTED]
   email:      {config.account.email}
   region:     {config.account.region.upper()}
-  country:    {'[REDACTED]' if config.account.country else ''}
+  country:    {"[REDACTED]" if config.account.country else ""}
   upload_rate_mbps: {getattr(config, "upload_rate_mbps", "unset")}
 
 """
@@ -88,8 +89,8 @@ def config_show(config: object):
 
 
 MAX_LOGIN_FILE_BYTES = 8 * 1024 * 1024  # real login.json/leveldb caches are tiny; the generic
-                                          # upload size cap (UPLOAD_MAX_MB, default 512MB) exists
-                                          # for GCode uploads and is far too permissive here.
+# upload size cap (UPLOAD_MAX_MB, default 512MB) exists
+# for GCode uploads and is far too permissive here.
 
 
 def config_import(login_file: object, config: object):
@@ -107,9 +108,7 @@ def config_import(login_file: object, config: object):
     # get the login data
     raw = login_file.stream.read(MAX_LOGIN_FILE_BYTES + 1)
     if len(raw) > MAX_LOGIN_FILE_BYTES:
-        raise ConfigImportError(
-            f"Login file is too large (must be under {MAX_LOGIN_FILE_BYTES // (1024 * 1024)}MB)"
-        )
+        raise ConfigImportError(f"Login file is too large (must be under {MAX_LOGIN_FILE_BYTES // (1024 * 1024)}MB)")
 
     try:
         cache = libflagship.logincache.load(raw)
@@ -124,8 +123,7 @@ def config_import(login_file: object, config: object):
         cli.config.import_config_from_server(config, cache["data"], False)
     except libflagship.httpapi.APIError as err:
         raise ConfigImportError(
-            f"API request failed: {err} "
-            "(auth token might be expired: try 'ankerctl config login' to refresh)"
+            f"API request failed: {err} (auth token might be expired: try 'ankerctl config login' to refresh)"
         )
 
 
@@ -146,10 +144,7 @@ def config_login(email: str, password: str, country: str, captcha_id: str, captc
         if err.json and "data" in err.json:
             data = err.json["data"]
             if "captcha_id" in data:
-                raise ConfigImportError(str(err), captcha={
-                    "id": data["captcha_id"],
-                    "img": data["item"]
-                })
+                raise ConfigImportError(str(err), captcha={"id": data["captcha_id"], "img": data["item"]})
         raise ConfigImportError(str(err))
     except Exception as err:
         raise ConfigImportError(f"Login failed: {err}")

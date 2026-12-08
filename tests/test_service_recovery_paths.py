@@ -1,5 +1,4 @@
 import threading
-
 from contextlib import contextmanager
 from datetime import datetime
 from threading import Event, Lock
@@ -9,12 +8,12 @@ import pytest
 
 from cli.model import Account, Config, Printer
 from libflagship.pppp import P2PCmdType, P2PSubCmdType
-from libflagship.ppppapi import PPPPError, PPPPState
+from libflagship.ppppapi import PPPPState
 from web import app
 from web.lib.service import RunState, ServiceRestartSignal
 from web.service.filetransfer import FileTransferService
 from web.service.pppp import PPPPService, probe_pppp
-from web.service.video import VideoQueue, _INITIAL_FRAME_TIMEOUT, _STALL_TIMEOUT
+from web.service.video import _INITIAL_FRAME_TIMEOUT, _STALL_TIMEOUT, VideoQueue
 
 
 def _config():
@@ -177,11 +176,13 @@ def test_video_queue_worker_run_detects_disconnect_api_swap_and_stall(monkeypatc
     commands = []
     queue.pppp.api_command = lambda command, data=None: commands.append((command, data))
     queue._live_auth_data = lambda: {"encryptkey": "secret", "accountId": "user-123456"}
-    times = iter([
-        100.0 + _INITIAL_FRAME_TIMEOUT + 1,
-        100.0 + _INITIAL_FRAME_TIMEOUT + 1,
-        100.0 + _INITIAL_FRAME_TIMEOUT + 1,
-    ])
+    times = iter(
+        [
+            100.0 + _INITIAL_FRAME_TIMEOUT + 1,
+            100.0 + _INITIAL_FRAME_TIMEOUT + 1,
+            100.0 + _INITIAL_FRAME_TIMEOUT + 1,
+        ]
+    )
     monkeypatch.setattr("web.service.video.time.monotonic", lambda: next(times))
     queue.worker_run(timeout=0.1)
 
@@ -229,6 +230,7 @@ def test_video_queue_timelapse_only_mode_still_recovers_stalled_video(monkeypatc
 
 def test_video_queue_disable_cancels_recovery_with_connected_viewer():
     import threading
+
     queue = object.__new__(VideoQueue)
     queue._lock = threading.Lock()
     queue.video_enabled = True
@@ -527,7 +529,7 @@ def test_pppp_service_worker_run_handles_reset_aabb_and_xzyh(monkeypatch):
         svc.worker_run(timeout=0.1)
 
     channel = FakeFD(
-        peeks=[b"\xAA\xBB\x00\x00", b"\xAA\xBB" + b"\x00" * 10, b"\xAA" * 15],
+        peeks=[b"\xaa\xbb\x00\x00", b"\xaa\xbb" + b"\x00" * 10, b"\xaa" * 15],
         reads=[],
     )
     svc._api = SimpleNamespace(
@@ -624,6 +626,7 @@ def test_filetransfer_notify_upload_swallow_and_error_paths(monkeypatch):
 def test_holdoff_passed_safe_when_not_reset():
     """Holdoff.passed must not crash when deadline has never been set."""
     from web.lib.service import Holdoff
+
     h = Holdoff()
     assert h.passed is True
 
@@ -631,6 +634,7 @@ def test_holdoff_passed_safe_when_not_reset():
 def test_pppp_worker_stop_safe_without_api():
     """worker_stop must not crash when worker_start failed before assigning _api."""
     from web.service.pppp import PPPPService
+
     svc = PPPPService.__new__(PPPPService)
     # Simulate state after a failed worker_start (no _api attribute)
     assert not hasattr(svc, "_api")
@@ -772,6 +776,7 @@ def test_reserve_session_waits_full_stop_timeout_before_yielding():
 def test_pppp_reports_link_state_to_ha(monkeypatch):
     """pppp_connected is reported to the HA bridge when the link stops."""
     from types import SimpleNamespace
+
     import web
     from web.service.pppp import PPPPService
 

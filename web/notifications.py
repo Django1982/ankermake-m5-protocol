@@ -1,6 +1,5 @@
 import logging
 import os
-import shutil
 import subprocess
 import tempfile
 import threading
@@ -10,17 +9,14 @@ log = logging.getLogger(__name__)
 
 import web
 import web.camera
-
-from libflagship.notifications import AppriseClient
-
-from web import app
-from web.lib.service import RunState, ServiceStoppedError
-
 from cli.model import (
-    default_notifications_config,
     default_apprise_config,
+    default_notifications_config,
     merge_dict_defaults,
 )
+from libflagship.notifications import AppriseClient
+from web import app
+from web.lib.service import RunState, ServiceStoppedError
 
 _SNAPSHOT_SIZES = {
     "hd": (1280, 720),
@@ -56,8 +52,7 @@ def format_duration(seconds):
         seconds = int(seconds)
     except (TypeError, ValueError):
         return ""
-    if seconds < 0:
-        seconds = 0
+    seconds = max(seconds, 0)
     hours = seconds // 3600
     minutes = (seconds % 3600) // 60
     secs = seconds % 60
@@ -156,10 +151,8 @@ class AppriseNotifier:
             interval = int(interval)
         except (TypeError, ValueError):
             interval = default
-        if interval < 1:
-            interval = 1
-        if interval > 100:
-            interval = 100
+        interval = max(interval, 1)
+        interval = min(interval, 100)
         return interval
 
     def progress_max(self):
@@ -273,8 +266,7 @@ class AppriseNotifier:
                 return
             now = time.monotonic()
             hold_until = now + keepalive
-            if hold_until > self._snapshot_hold_until:
-                self._snapshot_hold_until = hold_until
+            self._snapshot_hold_until = max(self._snapshot_hold_until, hold_until)
             if self._snapshot_timer:
                 self._snapshot_timer.cancel()
             delay = max(0.1, self._snapshot_hold_until - now)
@@ -370,9 +362,8 @@ class AppriseNotifier:
                     # Give it a moment to actually turn on and for the camera to adjust exposure
                     time.sleep(1.5)
 
-                temp_file = tempfile.NamedTemporaryFile(delete=False, suffix=".jpg")
-                temp_path = temp_file.name
-                temp_file.close()
+                with tempfile.NamedTemporaryFile(delete=False, suffix=".jpg") as temp_file:
+                    temp_path = temp_file.name
 
                 host, port = web._local_web_host_port()
                 web.camera.capture_camera_snapshot_to_file(

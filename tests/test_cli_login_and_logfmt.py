@@ -1,9 +1,9 @@
 import logging
+import os
 from pathlib import Path
 from types import SimpleNamespace
 
 import click
-import os
 from click.testing import CliRunner
 
 import ankerctl
@@ -33,7 +33,9 @@ def test_config_decode_and_import_cli(monkeypatch, tmp_path):
 
     monkeypatch.setattr("ankerctl.cli.config.configmgr", lambda: fake_config)
     monkeypatch.setattr("ankerctl.cli.logfmt.setup_logging", lambda level, log_dir=None: None)
-    monkeypatch.setattr("ankerctl.libflagship.logincache.load", lambda raw: {"data": {"auth_token": "abc", "email": "user@example.com"}})
+    monkeypatch.setattr(
+        "ankerctl.libflagship.logincache.load", lambda raw: {"data": {"auth_token": "abc", "email": "user@example.com"}}
+    )
     monkeypatch.setattr(
         "ankerctl.cli.config.import_config_from_server",
         lambda config, cache, insecure: imported.append((config, cache, insecure)),

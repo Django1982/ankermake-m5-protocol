@@ -6,6 +6,7 @@ malformed, non-finite or too-small value yields the default with a warning
 (logged once per variable and value) instead of raising, so a typo in
 ``.env`` cannot crash startup or turn a request into an HTTP 500.
 """
+
 import logging
 import math
 import os

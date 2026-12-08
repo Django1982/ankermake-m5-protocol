@@ -5,11 +5,10 @@ import threading
 from types import SimpleNamespace
 
 import pytest
+from test_homeassistant_service import FakeConfigManager, FakeMQTTClient, _service_config
 
 import cli.pppp
 from web.service.homeassistant import HomeAssistantService
-
-from test_homeassistant_service import FakeConfigManager, FakeMQTTClient, _service_config
 
 
 def _ha():

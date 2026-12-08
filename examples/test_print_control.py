@@ -1,23 +1,19 @@
 #!/usr/bin/env python3
 
 import sys
+
 sys.path.append(".")
 
 import argparse
 import json
-import time
 from datetime import datetime
 
-from libflagship.util import enhex, unhex
-from libflagship.mqtt import MqttMsg
-from libflagship.mqttapi import AnkerMQTTBaseClient
-import libflagship.httpapi
-
 import cli.config
+from libflagship.mqttapi import AnkerMQTTBaseClient
+
 
 # inherit from AnkerMQTTBaseClient, and override event handling.
 class AnkerMQTTClient(AnkerMQTTBaseClient):
-
     def on_connect(self, client, userdata, flags):
         print("[*] Connected to mqtt")
 
@@ -27,8 +23,9 @@ class AnkerMQTTClient(AnkerMQTTBaseClient):
         try:
             data = json.loads(pkt.data)
             print(f"DATA: {json.dumps(data, indent=2)}")
-        except:
+        except Exception:
             print(f"RAW: {pkt.data}")
+
 
 def parse_args():
     parser = argparse.ArgumentParser(description="Test Print Control")
@@ -36,11 +33,13 @@ def parse_args():
     parser.add_argument("-k", "--insecure", action="store_true")
     return parser.parse_args()
 
+
 def main():
     args = parse_args()
 
     if args.insecure:
         import urllib3
+
         urllib3.disable_warnings()
 
     print("[*] Loading config..")
@@ -49,7 +48,7 @@ def main():
         if not cfg.account or not cfg.printers:
             print("No config/printers found. Please login first.")
             return
-        
+
         printer_info = cfg.printers[0]
         account = cfg.account
 
@@ -57,12 +56,12 @@ def main():
         mqtt_key = printer_info.mqtt_key
         mqtt_username = account.mqtt_username
         mqtt_password = account.mqtt_password
-        nick_name = account.email # Fallback? Account object might not have nickname easily available
+        nick_name = account.email  # Fallback? Account object might not have nickname easily available
 
     print(f"[*] Connecting to {printer_sn}...")
-    
+
     client = AnkerMQTTClient.login(printer_sn, mqtt_username, mqtt_password, mqtt_key, verify=not args.insecure)
-    
+
     server = "make-mqtt-eu.ankermake.com" if account.region == "eu" else "make-mqtt.ankermake.com"
     client.connect(server)
 
@@ -77,7 +76,7 @@ def main():
             "value": args.value,
             "userName": nick_name,
             # "filePath": "" # Optional?
-        }
+        },
     }
 
     print(f"[*] Sending command: {json.dumps(cmd)}")
@@ -87,6 +86,7 @@ def main():
     start = datetime.now()
     while (datetime.now() - start).total_seconds() < 10:
         client.fetch(timeout=1.0)
+
 
 if __name__ == "__main__":
     main()

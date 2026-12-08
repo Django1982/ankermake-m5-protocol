@@ -14,6 +14,7 @@ version: 1.0.0
 def groupname(env):
     env.load_config()
 
+
 @groupname.command("subcommand")
 @click.argument("arg", required=True)
 @click.option("--flag", "-f", is_flag=True, help="Description")

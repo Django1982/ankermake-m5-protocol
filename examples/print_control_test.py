@@ -25,6 +25,7 @@ Run from project root:
 """
 
 import sys
+
 sys.path.append(".")
 
 import argparse
@@ -34,7 +35,6 @@ from datetime import datetime
 
 import cli.config
 from cli.mqtt import mqtt_open
-
 
 PRINT_CONTROL_CMD = 1008  # ZZ_MQTT_CMD_PRINT_CONTROL = 0x03f0
 CONTROL_NAMES = {0: "STOP", 1: "PAUSE", 2: "RESUME"}
@@ -75,27 +75,44 @@ def parse_args():
     )
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument(
-        "--value", "-v", type=int, choices=[0, 1, 2], metavar="{0,1,2}",
+        "--value",
+        "-v",
+        type=int,
+        choices=[0, 1, 2],
+        metavar="{0,1,2}",
         help="Control value: 0=STOP  1=PAUSE  2=RESUME",
     )
     group.add_argument(
-        "--monitor", "-m", action="store_true",
+        "--monitor",
+        "-m",
+        action="store_true",
         help="Monitor only — do not send any command",
     )
     parser.add_argument(
-        "--format", "-f", choices=["flat", "nested", "both"], default="both",
+        "--format",
+        "-f",
+        choices=["flat", "nested", "both"],
+        default="both",
         help="Payload format: flat | nested | both (default: both — flat first, then nested)",
     )
     parser.add_argument(
-        "--wait", "-w", type=float, default=2.0,
+        "--wait",
+        "-w",
+        type=float,
+        default=2.0,
         help="Seconds to wait after connect before sending (default: 2.0)",
     )
     parser.add_argument(
-        "--listen", "-l", type=float, default=10.0,
+        "--listen",
+        "-l",
+        type=float,
+        default=10.0,
         help="Seconds to listen after sending (default: 10.0)",
     )
     parser.add_argument(
-        "--insecure", "-k", action="store_true",
+        "--insecure",
+        "-k",
+        action="store_true",
         help="Disable TLS certificate validation",
     )
     return parser.parse_args()
@@ -106,6 +123,7 @@ def main():
 
     if args.insecure:
         import urllib3
+
         urllib3.disable_warnings()
 
     # Load username for nested format (email is used as userName)
@@ -123,7 +141,7 @@ def main():
         label = CONTROL_NAMES.get(args.value, "?")
         print(f"[*] Command:    PRINT_CONTROL value={args.value} ({label}), format={args.format}")
 
-    print(f"[*] Connecting via mqtt_open()...")
+    print("[*] Connecting via mqtt_open()...")
     client = mqtt_open(mgr, printer_index=0, insecure=args.insecure)
 
     # Also subscribe to the device command topic so we can sniff the official App.
@@ -152,7 +170,7 @@ def main():
     print(f"\n[*] Listening for responses ({args.listen}s)...")
     drain(client, args.listen)
 
-    print(f"\n[*] Done.")
+    print("\n[*] Done.")
 
 
 if __name__ == "__main__":

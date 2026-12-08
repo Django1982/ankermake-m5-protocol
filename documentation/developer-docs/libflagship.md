@@ -37,7 +37,7 @@ import libflagship.pppp as pppp
 from rich import print
 
 # binary message to parse
-input = b'\xf1C\x00,EUPRAKM\x00\x00\x0009ABCDE\x00\x00\x00\x00\x02iz(\x1e\x14\n\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00'
+input = b"\xf1C\x00,EUPRAKM\x00\x00\x0009ABCDE\x00\x00\x00\x00\x02iz(\x1e\x14\n\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00"
 print(f"input:   {input}")
 
 # parsing a message into structured data
@@ -75,9 +75,9 @@ from libflagship.pppp import *
 
 # construct message from python. notice how the syntax is identical
 # to the printed output from the demo program above.
-pkt = PktP2pRdyAck( \
-    duid=Duid(prefix='EUPRAKM', serial=12345, check='ABCDE'), \
-    host=Host(afam=2, port=31337, addr='10.20.30.40'))
+pkt = PktP2pRdyAck(
+    duid=Duid(prefix="EUPRAKM", serial=12345, check="ABCDE"), host=Host(afam=2, port=31337, addr="10.20.30.40")
+)
 
 # pack structured message back to binary data
 data = pkt.pack()

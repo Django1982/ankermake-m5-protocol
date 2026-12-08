@@ -2,22 +2,21 @@ import logging
 import time
 import uuid
 
-from ..lib.service import Service
-from .. import app, borrow_mqtt
-
+import cli.pppp
+import cli.util
+from cli.util import extract_filament_info, extract_layer_count, patch_gcode_time
 from libflagship.pppp import FileTransfer
 from libflagship.ppppapi import FileUploadInfo, PPPPError
 
-import cli.util
-import cli.pppp
-from cli.util import patch_gcode_time, extract_filament_info, extract_layer_count
+from .. import app, borrow_mqtt
+from ..lib.service import Service
 from .pppp import reserve_session
 
 log = logging.getLogger(__name__)
 
 from libflagship.notifications.events import EVENT_GCODE_UPLOADED
-from ..notifications import AppriseNotifier, format_bytes
 
+from ..notifications import AppriseNotifier, format_bytes
 
 # How long to wait for the PPPP thread before closing its socket anyway.
 _PPPP_STOP_TIMEOUT = 5.0
@@ -38,7 +37,6 @@ def _close_pppp_api(api):
 
 
 class FileTransferService(Service):
-
     REPLY_TIMEOUT = 10.0
     # Generous window for the initial connect, since it now retries (see
     # cli.pppp.pppp_open) instead of failing on the printer's first
@@ -155,13 +153,16 @@ class FileTransferService(Service):
             if sent < total and now - last_emit < self.PROGRESS_INTERVAL:
                 return
             last_emit = now
-            self._notify_upload({
-                "status": "progress",
-                "name": upload_name,
-                "size": total,
-                "sent": sent,
-                "start_print": start_print_flag,
-            })
+            self._notify_upload(
+                {
+                    "status": "progress",
+                    "name": upload_name,
+                    "size": total,
+                    "sent": sent,
+                    "start_print": start_print_flag,
+                }
+            )
+
         effective_printer_index = printer_index if printer_index is not None else app.config.get("printer_index", 0)
         with reserve_session(effective_printer_index):
             try:
@@ -172,7 +173,9 @@ class FileTransferService(Service):
                     dumpfile=pppp_dump,
                 )
             except Exception as e:
-                self._notify_upload({"status": "error", "name": upload_name, "error": str(e), "start_print": start_print_flag})
+                self._notify_upload(
+                    {"status": "error", "name": upload_name, "error": str(e), "start_print": start_print_flag}
+                )
                 raise ConnectionError(f"No pppp connection to printer: {e}") from e
             try:
                 cli.pppp.pppp_send_file(
@@ -198,35 +201,41 @@ class FileTransferService(Service):
                     log.info("File upload complete (upload-only)")
             except ConnectionError as e:
                 log.error(f"Could not send print job: {e}")
-                self._notify_upload({"status": "error", "name": upload_name, "error": str(e), "start_print": start_print_flag})
+                self._notify_upload(
+                    {"status": "error", "name": upload_name, "error": str(e), "start_print": start_print_flag}
+                )
                 raise
             except (PPPPError, OSError, EOFError, TimeoutError) as e:
                 log.error(f"Could not send print job: {e}")
-                self._notify_upload({"status": "error", "name": upload_name, "error": str(e), "start_print": start_print_flag})
+                self._notify_upload(
+                    {"status": "error", "name": upload_name, "error": str(e), "start_print": start_print_flag}
+                )
                 raise ConnectionError(f"PPPP transfer failed: {e}") from e
             except Exception as e:
                 log.error(f"Could not send print job: {e}")
-                self._notify_upload({"status": "error", "name": upload_name, "error": str(e), "start_print": start_print_flag})
+                self._notify_upload(
+                    {"status": "error", "name": upload_name, "error": str(e), "start_print": start_print_flag}
+                )
                 raise
             else:
                 if start_print:
                     log.info("Successfully sent print job")
                 else:
                     log.info("Successfully uploaded file")
-                self._notify_upload({
-                    "status": "done",
-                    "name": upload_name,
-                    "size": fui.size,
-                    "sent": fui.size,
-                    "start_print": start_print_flag,
-                })
+                self._notify_upload(
+                    {
+                        "status": "done",
+                        "name": upload_name,
+                        "size": fui.size,
+                        "sent": fui.size,
+                        "start_print": start_print_flag,
+                    }
+                )
             finally:
                 _close_pppp_api(api)
         # Outside reserve_session(): the Apprise POST can take seconds and
         # must not keep video and timelapse off the printer meanwhile.
-        self._notify_apprise_upload(
-            upload_name, fui.size, start_print, printer_index=effective_printer_index
-        )
+        self._notify_apprise_upload(upload_name, fui.size, start_print, printer_index=effective_printer_index)
 
     def _notify_apprise_upload(self, filename, size_bytes, start_print, printer_index=None):
         payload = {

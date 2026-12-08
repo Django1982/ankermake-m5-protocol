@@ -8,11 +8,10 @@ network thread too and must not block it on REST calls.
 
 import json
 import threading
-from types import SimpleNamespace
-
-from web.service.homeassistant import HomeAssistantService
 
 from test_homeassistant_service import FakeConfigManager, FakeMQTTClient, _service_config
+
+from web.service.homeassistant import HomeAssistantService
 
 
 def _service():
@@ -67,6 +66,7 @@ def test_light_command_during_stop_does_not_deadlock():
             super().loop_stop()
 
     import web
+
     old = web.set_printer_light_state
     web.set_printer_light_state = lambda on, idx=None: True
     try:

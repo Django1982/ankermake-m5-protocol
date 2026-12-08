@@ -36,7 +36,7 @@ def finish_capture(self, final=False):
         thread = self._capture_thread
         self._capture_thread = None
         self._stop_event.set()
-        ... # Zustands-Snapshot wie bisher
+        ...  # Zustands-Snapshot wie bisher
     if thread and thread.is_alive():
         thread.join(timeout=_SNAPSHOT_TIMEOUT + 2)
 ```

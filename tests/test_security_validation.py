@@ -10,11 +10,10 @@ from unittest.mock import Mock, patch
 
 import pytest
 
-from cli.model import Account, Config, Printer
 import web as web_module
+from cli.model import Account, Config, Printer
 from web import app
 from web.service.filament import FilamentStore
-
 
 API_KEY = "secret-key-123456"
 
@@ -106,7 +105,7 @@ def _auth_headers():
 class TestSQLInjectionProtection:
     """Test SQL injection prevention in database operations"""
 
-    @patch('web.service.filament.FilamentStore')
+    @patch("web.service.filament.FilamentStore")
     def test_filament_profile_name_sql_injection(self, mock_store):
         """Filament profile with SQL in name doesn't corrupt DB"""
         # Malicious name attempting SQL injection
@@ -139,7 +138,7 @@ class TestSQLInjectionProtection:
         malicious_filename = "test.gcode'; DROP TABLE history; --"
 
         # Record start with malicious filename
-        task_id = history.record_start(malicious_filename)
+        history.record_start(malicious_filename)
 
         # Verify entry exists and DB is intact
         entries = history.get_history(limit=10)
@@ -157,6 +156,7 @@ class TestPathTraversalProtection:
     def test_log_viewer_path_traversal_blocked(self, monkeypatch, tmp_path):
         """GET /api/debug/logs/<filename> rejects path traversal attempts"""
         import importlib
+
         import web as web_module
 
         # reload() replaces the module-global `app`; view functions of app
@@ -176,12 +176,8 @@ class TestPathTraversalProtection:
             monkeypatch.setattr(web_module, "_log_dir", str(tmp_path))
             (tmp_path / "web.log").write_text("hello\n")
 
-            dotdot = client.get(
-                "/api/debug/logs/..web.log", headers=_auth_headers()
-            )
-            encoded = client.get(
-                "/api/debug/logs/..%2F..%2Fetc%2Fpasswd", headers=_auth_headers()
-            )
+            dotdot = client.get("/api/debug/logs/..web.log", headers=_auth_headers())
+            encoded = client.get("/api/debug/logs/..%2F..%2Fetc%2Fpasswd", headers=_auth_headers())
             legit = client.get("/api/debug/logs/web.log", headers=_auth_headers())
         finally:
             monkeypatch.setenv("ANKERCTL_DEV_MODE", "false")
@@ -463,6 +459,7 @@ class TestFileSystemSecurity:
 
 
 # Integration test: Full security audit
+
 
 class TestSecurityIntegration:
     """Integration tests combining multiple attack vectors"""

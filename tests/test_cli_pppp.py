@@ -1,11 +1,9 @@
 import threading
-
 from types import SimpleNamespace
 
 import pytest
 
 import cli.pppp
-
 from libflagship.pppp import Duid, PktPunchPkt
 from libflagship.ppppapi import AnkerPPPPApi, FileUploadInfo
 
@@ -205,7 +203,7 @@ def test_pppp_send_file_handshake_times_out_instead_of_hanging_when_never_acked(
     def run():
         try:
             cli.pppp._pppp_send_file_handshake(api, fui, reply_timeout=0.2)
-        except BaseException as exc:  # noqa: BLE001 - captured for assertion below
+        except BaseException as exc:
             outcome["error"] = exc
 
     thread = threading.Thread(target=run, daemon=True)
@@ -233,7 +231,6 @@ def test_pppp_send_file_handshake_retries_transient_drw_ack_timeout_on_initial_s
             calls["send_xzyh"] += 1
             if calls["send_xzyh"] == 1:
                 raise TimeoutError("Timed out waiting for PPPP DRW ACK")
-            return None
 
         def recv_xzyh(self, chan=0, timeout=None):
             # code=0 -> handshake accepted, no legacy-fallback send needed.

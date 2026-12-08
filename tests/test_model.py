@@ -27,21 +27,23 @@ def test_merge_dict_defaults_keeps_existing_values_and_extra_keys():
 
 
 def test_printer_from_dict_normalizes_legacy_fields():
-    printer = Printer.from_dict({
-        "id": "printer-1",
-        "sn": "SN-1",
-        "name": "Printer",
-        "model": "V8111",
-        "create_time": datetime(2024, 1, 1, 12, 0, 0).timestamp(),
-        "update_time": datetime(2024, 1, 1, 12, 30, 0).timestamp(),
-        "wifi_mac": "aabbccddeeff",
-        "ip_addr": "",
-        "mqtt_key": "0102",
-        "api_hosts": "api.example",
-        "p2p_hosts": "",
-        "p2p_did": "legacy-duid",
-        "p2p_key": "secret",
-    })
+    printer = Printer.from_dict(
+        {
+            "id": "printer-1",
+            "sn": "SN-1",
+            "name": "Printer",
+            "model": "V8111",
+            "create_time": datetime(2024, 1, 1, 12, 0, 0).timestamp(),
+            "update_time": datetime(2024, 1, 1, 12, 30, 0).timestamp(),
+            "wifi_mac": "aabbccddeeff",
+            "ip_addr": "",
+            "mqtt_key": "0102",
+            "api_hosts": "api.example",
+            "p2p_hosts": "",
+            "p2p_did": "legacy-duid",
+            "p2p_key": "secret",
+        }
+    )
 
     assert printer.api_hosts == ["api.example"]
     assert printer.p2p_hosts == []
@@ -50,17 +52,19 @@ def test_printer_from_dict_normalizes_legacy_fields():
 
 
 def test_config_from_dict_coerces_active_printer_index_and_defaults():
-    cfg = Config.from_dict({
-        "account": Account(
-            auth_token="token",
-            region="eu",
-            user_id="user-1",
-            email="printer@example.com",
-        ),
-        "printers": [],
-        "active_printer_index": "invalid",
-        "notifications": {"apprise": {"enabled": True}},
-    })
+    cfg = Config.from_dict(
+        {
+            "account": Account(
+                auth_token="token",
+                region="eu",
+                user_id="user-1",
+                email="printer@example.com",
+            ),
+            "printers": [],
+            "active_printer_index": "invalid",
+            "notifications": {"apprise": {"enabled": True}},
+        }
+    )
 
     assert cfg.active_printer_index == 0
     assert cfg.notifications["apprise"]["enabled"] is True

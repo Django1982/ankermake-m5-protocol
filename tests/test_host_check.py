@@ -4,10 +4,20 @@ import web
 from web.hosts import is_trusted_host
 
 
-@pytest.mark.parametrize("host", [
-    "127.0.0.1:4470", "[::1]:4470", "192.168.1.5", "localhost:4470", "nas:4470",
-    "nas.local", "pi.fritz.box", "box.tail1234.ts.net", "printer.example.org:443",
-])
+@pytest.mark.parametrize(
+    "host",
+    [
+        "127.0.0.1:4470",
+        "[::1]:4470",
+        "192.168.1.5",
+        "localhost:4470",
+        "nas:4470",
+        "nas.local",
+        "pi.fritz.box",
+        "box.tail1234.ts.net",
+        "printer.example.org:443",
+    ],
+)
 def test_trusted_hosts(monkeypatch, host):
     monkeypatch.setenv("ANKERCTL_ALLOWED_HOSTS", "printer.example.org")
     assert is_trusted_host(host)

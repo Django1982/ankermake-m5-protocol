@@ -20,7 +20,7 @@ class _NoWallClock:
 
 
 def test_holdoff_uses_monotonic_clock(monkeypatch):
-    import web.lib.service as service
+    from web.lib import service
 
     monkeypatch.setattr(service, "datetime", _NoWallClock, raising=False)
     holdoff = service.Holdoff()
@@ -32,7 +32,7 @@ def test_holdoff_uses_monotonic_clock(monkeypatch):
 
 
 def test_channel_schedules_and_retransmits_without_wall_clock(monkeypatch):
-    import libflagship.ppppapi as ppppapi
+    from libflagship import ppppapi
 
     monkeypatch.setattr(ppppapi, "datetime", _NoWallClock, raising=False)
     chan = ppppapi.Channel(index=0)
@@ -58,7 +58,7 @@ def _mqtt_client(loop):
 
 
 def test_mqtt_waits_use_monotonic_clock(monkeypatch):
-    import libflagship.mqttapi as mqttapi
+    from libflagship import mqttapi
 
     monkeypatch.setattr(mqttapi, "datetime", _NoWallClock, raising=False)
     client = _mqtt_client(lambda timeout=None: time.sleep(0.001))
@@ -94,9 +94,11 @@ def test_history_duration_is_never_negative_after_a_backward_clock_step(tmp_path
         conn.execute("UPDATE print_history SET started_at='2999-01-01T00:00:00'")
     history.record_finish("cube.gcode", task_id="t1")
 
-    row = sqlite3.connect(str(tmp_path / "history.db")).execute(
-        "SELECT duration_sec, status FROM print_history"
-    ).fetchone()
+    row = (
+        sqlite3.connect(str(tmp_path / "history.db"))
+        .execute("SELECT duration_sec, status FROM print_history")
+        .fetchone()
+    )
     assert row == (0, "finished")
 
 
@@ -109,8 +111,10 @@ def test_history_tolerates_offset_aware_started_at(tmp_path):
         conn.execute("UPDATE print_history SET started_at='2020-01-01T00:00:00Z'")
     history.record_fail("cube.gcode", reason="test", task_id="t1")
 
-    row = sqlite3.connect(str(tmp_path / "history.db")).execute(
-        "SELECT duration_sec, status FROM print_history"
-    ).fetchone()
+    row = (
+        sqlite3.connect(str(tmp_path / "history.db"))
+        .execute("SELECT duration_sec, status FROM print_history")
+        .fetchone()
+    )
     assert row[1] == "failed"
     assert row[0] > 0

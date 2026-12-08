@@ -5,7 +5,7 @@ import urllib.parse
 
 import Cryptodome.Cipher.AES
 
-from libflagship.util import unhex, b64d
+from libflagship.util import b64d, unhex
 
 cachekey = unhex("1b55f97793d58864571e1055838cac97")
 
@@ -15,7 +15,7 @@ _WEBVIEW_USERINFO_KEYS = (
 )
 _WEBVIEW_FRAGMENT_RE = re.compile(rb"[A-Za-z0-9+/=]{20,}")
 _WEBVIEW_TOKEN_RE = re.compile(r"([0-9a-f]{47,48})%")
-_WEBVIEW_REGION_RE = re.compile(r'%22ab_code%22%3A%22([A-Z]{2})%22')
+_WEBVIEW_REGION_RE = re.compile(r"%22ab_code%22%3A%22([A-Z]{2})%22")
 _WEBVIEW_JSON_TOKEN_RE = re.compile(r'"auth_token"\s*:\s*"([0-9a-f]{47,48})"')
 _WEBVIEW_JSON_REGION_RE = re.compile(r'"ab_code"\s*:\s*"([A-Z]{2})"')
 _WEBVIEW_JSON_USER_ID_RE = re.compile(r'"user_id"\s*:\s*"([^"]+)"')
@@ -66,7 +66,7 @@ def _iter_webview_windows(data):
                 break
             if idx not in seen:
                 seen.add(idx)
-                yield blob[idx:idx + _WEBVIEW_WINDOW_BYTES]
+                yield blob[idx : idx + _WEBVIEW_WINDOW_BYTES]
             start = idx + len(key)
 
 
@@ -76,8 +76,8 @@ def _iter_webview_fragment_candidates(fragment):
     candidates = []
     seen = set()
     fraglen = len(fragment)
-    for left in range(0, 4):
-        for right in range(0, 4):
+    for left in range(4):
+        for right in range(4):
             end = fraglen - right if right else fraglen
             candidate = fragment[left:end]
             if len(candidate) < 12 or candidate in seen:
@@ -220,8 +220,8 @@ def load(data, key=cachekey):
 
     try:
         return json.loads(raw.strip())
-    except Exception as err:
+    except Exception:
         cache = _load_webview_session(data)
         if cache is not None:
             return cache
-        raise err
+        raise

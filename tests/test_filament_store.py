@@ -2,7 +2,7 @@ import sqlite3
 
 import pytest
 
-from web.service.filament import FilamentStore, _ANKERMAKE_DEFAULTS, _DEFAULTS, _sanitize_text
+from web.service.filament import _ANKERMAKE_DEFAULTS, _DEFAULTS, FilamentStore, _sanitize_text
 
 
 def test_sanitize_text_strips_html_tags():
@@ -22,13 +22,15 @@ def test_filament_store_seeds_defaults(tmp_path):
 def test_filament_store_create_update_duplicate_and_delete(tmp_path):
     store = FilamentStore(tmp_path / "filaments.db")
 
-    created = store.create({
-        "name": "My <b>PLA</b>",
-        "brand": "<script>Bad</script>Brand",
-        "material": "PLA",
-        "notes": "safe <i>note</i>",
-        "nozzle_temp_other_layer": 215,
-    })
+    created = store.create(
+        {
+            "name": "My <b>PLA</b>",
+            "brand": "<script>Bad</script>Brand",
+            "material": "PLA",
+            "notes": "safe <i>note</i>",
+            "nozzle_temp_other_layer": 215,
+        }
+    )
 
     assert created["name"] == "My PLA"
     assert created["brand"] == "BadBrand"

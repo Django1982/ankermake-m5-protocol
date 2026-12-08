@@ -5,10 +5,6 @@ import contextlib
 import json
 from types import SimpleNamespace
 
-import web as web_module
-import web.lib.service as service_mod
-from web.lib.service import RunState, ServiceManager
-
 from test_websockets_and_debug import (
     FakeServices,
     FakeSock,
@@ -16,6 +12,10 @@ from test_websockets_and_debug import (
     _restore_app_state,
     _ws_handler,
 )
+
+import web as web_module
+import web.lib.service as service_mod
+from web.lib.service import RunState, ServiceManager
 
 
 class _QuietService:
@@ -108,7 +108,11 @@ def _run_pppp_state(monkeypatch, sock, pppp, max_sleeps=50):
 
     with web_module.app.pppp_probe_lock:
         web_module.app.pppp_probe = {
-            "result": None, "last_time": 0.0, "fail_count": 0, "thread": None, "client_count": 0,
+            "result": None,
+            "last_time": 0.0,
+            "fail_count": 0,
+            "thread": None,
+            "client_count": 0,
         }
     mqtt_name = web_module.mqtt_service_name(0)
     services = FakeServices(svcs={"pppp": pppp, mqtt_name: SimpleNamespace(last_message_time=0.0)})
@@ -140,9 +144,7 @@ class _ClosingSock(FakeSock):
 
 def test_pppp_state_ends_when_the_client_leaves_during_a_steady_state(monkeypatch):
     sock = _ClosingSock()
-    sleeps, client_count = _run_pppp_state(
-        monkeypatch, sock, SimpleNamespace(connected=False, wanted=False)
-    )
+    sleeps, client_count = _run_pppp_state(monkeypatch, sock, SimpleNamespace(connected=False, wanted=False))
     assert len(sleeps) < 5
     assert client_count == 0
 

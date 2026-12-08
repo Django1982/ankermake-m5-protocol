@@ -1,13 +1,11 @@
 import atexit
-import logging as log
 import contextlib
-import threading
-import time
-
-from enum import Enum
-from threading import Thread, Event, Lock, RLock, current_thread
+import logging as log
 import queue
+import time
+from enum import Enum
 from queue import Queue
+from threading import Event, Lock, RLock, Thread, current_thread
 
 _SERVICE_MIN_ITERATION_SEC = 0.010
 _START_FAILURE_REPEAT_NOTICE_SECONDS = 10.0
@@ -66,14 +64,13 @@ class ServiceRestartSignal(ServiceSignal):
 
 class RunState(Enum):
     Starting = 2
-    Running  = 3
+    Running = 3
     # Idle     = 4
     Stopping = 5
-    Stopped  = 6
+    Stopped = 6
 
 
 class Service(Thread):
-
     def __init__(self):
         super().__init__()
         self.running = True
@@ -91,7 +88,7 @@ class Service(Thread):
         # N-5: Event-based ready/stopped signalling — no polling loops
         self._ready_event = Event()
         self._stopped_event = Event()
-        self._stopped_event.set()   # starts in stopped state
+        self._stopped_event.set()  # starts in stopped state
         # Serialize overlapping restart() calls: a stale `wanted` snapshot taken
         # before another thread's stop()/start() sequence can otherwise leave
         # the service stopped after two concurrent restarts.
@@ -206,10 +203,9 @@ class Service(Thread):
             )
             return
 
-        if (
-            (now - self._start_failure_last_notice_at) < _START_FAILURE_REPEAT_NOTICE_SECONDS
-            and (count % _START_FAILURE_REPEAT_NOTICE_COUNT) != 0
-        ):
+        if (now - self._start_failure_last_notice_at) < _START_FAILURE_REPEAT_NOTICE_SECONDS and (
+            count % _START_FAILURE_REPEAT_NOTICE_COUNT
+        ) != 0:
             return
 
         self._start_failure_last_notice_at = now
@@ -247,7 +243,7 @@ class Service(Thread):
             self.worker_run(timeout=0.1)
         except ServiceRestartSignal as sig:
             log.info(f"{self.name}: Service requested restart.")
-            self._holdoff.reset(delay=getattr(sig, 'delay', 1.0))
+            self._holdoff.reset(delay=getattr(sig, "delay", 1.0))
             self.state = RunState.Stopping
             return
         except Exception:
@@ -257,7 +253,7 @@ class Service(Thread):
             self.state = RunState.Stopping
             return
         _elapsed = time.monotonic() - _t0
-        _floor = getattr(self, '_min_iteration_sec', _SERVICE_MIN_ITERATION_SEC)
+        _floor = getattr(self, "_min_iteration_sec", _SERVICE_MIN_ITERATION_SEC)
         _remaining = _floor - _elapsed
         if _remaining > 0:
             time.sleep(_remaining)
@@ -416,7 +412,6 @@ class Service(Thread):
 
 
 class ServiceManager:
-
     def __init__(self):
         self.svcs = {}
         self.refs = {}
@@ -493,7 +488,6 @@ class ServiceManager:
 
         del self.svcs[name]
         del self.refs[name]
-
 
     def replace_service(self, name: str, svc: Service):
         if name not in self:
@@ -607,11 +601,12 @@ class ServiceManager:
         with self._lock:
             svc = self.svcs[name]
             should_start = False
-            if self.refs[name] == 1:
-                should_start = True
-            elif not svc.wanted and svc.state == RunState.Stopped:
-                should_start = True
-            elif svc.state == RunState.Stopped:
+            if (
+                self.refs[name] == 1
+                or not svc.wanted
+                and svc.state == RunState.Stopped
+                or svc.state == RunState.Stopped
+            ):
                 should_start = True
 
             if should_start:

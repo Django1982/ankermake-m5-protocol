@@ -1,17 +1,18 @@
 #!/usr/bin/env python3
 import json
-import sys
 import logging
+import sys
 from pathlib import Path
 
 # Add project root to sys.path
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from libflagship.weblogin import login_web, WebLoginError
+from libflagship.weblogin import WebLoginError, login_web
 
 # Configure logging
 logging.basicConfig(level=logging.INFO)
 log = logging.getLogger("repro_web_login")
+
 
 def main():
     accounts_path = Path("secrets/accounts.json")
@@ -34,22 +35,18 @@ def main():
     log.info(f"Attempting WEB login for {email} (Region: {region})...")
 
     try:
-        result = login_web(
-            email=email,
-            password=password,
-            region=region,
-            verify=True
-        )
-        
+        result = login_web(email=email, password=password, region=region, verify=True)
+
         log.info("Web Login SUCCESS!")
         log.info(f"Auth Token: {result.get('auth_token')}")
         log.info(f"User ID: {result.get('user_id')}")
         log.info(f"Nick Name: {result.get('nick_name')}")
-        
+
     except WebLoginError as e:
         log.error(f"Web Login FAILED: {e}")
     except Exception as e:
         log.exception(f"Unexpected error: {e}")
+
 
 if __name__ == "__main__":
     main()

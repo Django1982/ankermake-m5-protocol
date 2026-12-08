@@ -3,17 +3,15 @@ import json
 import logging
 import threading
 import time
-
 from collections import OrderedDict
 
-from ..lib.service import Service, ServiceRestartSignal, ServiceStoppedError
-from .. import app
-
+import cli.pppp
 from libflagship.pktdump import PacketWriter
-from libflagship.pppp import P2PCmdType, PktClose, Duid, Type, Xzyh, Aabb
+from libflagship.pppp import Aabb, Duid, P2PCmdType, PktClose, Type, Xzyh
 from libflagship.ppppapi import AnkerPPPPAsyncApi, PPPPState
 
-import cli.pppp
+from .. import app
+from ..lib.service import Service, ServiceRestartSignal, ServiceStoppedError
 
 log = logging.getLogger("pppp")
 
@@ -139,7 +137,6 @@ def _release_api_resources(api):
 
 
 class PPPPService(Service):
-
     # PPPPService processes UDP packets for H.264 video ACKs. The default 10ms
     # floor from the base class caps ACK rate and causes video stalls; run at
     # full speed to match master behavior.
@@ -167,10 +164,7 @@ class PPPPService(Service):
         instead of hammering the printer every ~1s indefinitely.
         """
         connected_since = getattr(self, "_connected_since", None)
-        stable = (
-            connected_since is not None
-            and time.monotonic() - connected_since >= _STABLE_CONNECTION_SEC
-        )
+        stable = connected_since is not None and time.monotonic() - connected_since >= _STABLE_CONNECTION_SEC
         self._connected_since = None
         if stable:
             self._connect_failure_count = 0
@@ -253,10 +247,7 @@ class PPPPService(Service):
         # Move to end to mark as recently used
         self._log_repeat_state.move_to_end(key)
         state["count"] += 1
-        if (
-            (now - state["last_at"]) < cooldown
-            and (state["count"] % _REPEATED_LOG_NOTICE_COUNT) != 0
-        ):
+        if (now - state["last_at"]) < cooldown and (state["count"] % _REPEATED_LOG_NOTICE_COUNT) != 0:
             return
 
         state["last_at"] = now
@@ -267,15 +258,8 @@ class PPPPService(Service):
         api = getattr(self, "_api", None)
         if api is None or getattr(api, "state", None) != PPPPState.Connected:
             raise ConnectionError("No pppp connection")
-        cmd = {
-            "commandType": commandType,
-            **kwargs
-        }
-        return api.send_xzyh(
-            json.dumps(cmd).encode(),
-            cmd=P2PCmdType.P2P_JSON_CMD,
-            block=False
-        )
+        cmd = {"commandType": commandType, **kwargs}
+        return api.send_xzyh(json.dumps(cmd).encode(), cmd=P2PCmdType.P2P_JSON_CMD, block=False)
 
     def worker_start(self):
         import web
@@ -284,9 +268,7 @@ class PPPPService(Service):
         service_name = web.resolve_pppp_service_name(printer_index)
         lock = _get_session_lock(service_name)
         if not lock.acquire(blocking=False):
-            raise ConnectionError(
-                "PPPP session reserved for a file transfer; retrying shortly"
-            )
+            raise ConnectionError("PPPP session reserved for a file transfer; retrying shortly")
         lock.release()
 
         config = app.config["config"]
@@ -308,8 +290,7 @@ class PPPPService(Service):
             self._log_repeated(
                 logging.WARNING,
                 ("no_ip", printer_index, printer.p2p_duid),
-                "%s: PPPP connect aborted because no printer IP was resolved "
-                "(printer=%s, duid=%s)",
+                "%s: PPPP connect aborted because no printer IP was resolved (printer=%s, duid=%s)",
                 self.name,
                 printer.name,
                 printer.p2p_duid,
@@ -331,8 +312,7 @@ class PPPPService(Service):
             self._log_repeated(
                 logging.INFO,
                 ("connect_attempt", printer_index, ip_addr),
-                "%s: trying connect to printer %s (%s) over pppp using ip %s "
-                "(deadline=%.1fs)",
+                "%s: trying connect to printer %s (%s) over pppp using ip %s (deadline=%.1fs)",
                 self.name,
                 printer.name,
                 printer.p2p_duid,
@@ -349,17 +329,14 @@ class PPPPService(Service):
                     self._log_repeated(
                         logging.WARNING,
                         ("connect_timeout", printer_index, ip_addr),
-                        "%s: PPPP connection timed out after %.1fs "
-                        "(printer=%s, ip=%s, state=%s)",
+                        "%s: PPPP connection timed out after %.1fs (printer=%s, ip=%s, state=%s)",
                         self.name,
                         elapsed,
                         printer.name,
                         ip_addr,
                         getattr(api, "state", None),
                     )
-                    raise ServiceRestartSignal(
-                        "Connection rejected by device", delay=self._note_connection_lost()
-                    )
+                    raise ServiceRestartSignal("Connection rejected by device", delay=self._note_connection_lost())
                 try:
                     msg = api.recv(timeout=remaining)
                     api.process(msg)
@@ -368,16 +345,13 @@ class PPPPService(Service):
                     self._log_repeated(
                         logging.WARNING,
                         ("connect_reset", printer_index, ip_addr),
-                        "%s: PPPP connection reset after %.1fs "
-                        "(printer=%s, ip=%s)",
+                        "%s: PPPP connection reset after %.1fs (printer=%s, ip=%s)",
                         self.name,
                         elapsed,
                         printer.name,
                         ip_addr,
                     )
-                    raise ServiceRestartSignal(
-                        "Connection rejected by device", delay=self._note_connection_lost()
-                    )
+                    raise ServiceRestartSignal("Connection rejected by device", delay=self._note_connection_lost())
         except BaseException:
             # Not yet handed to self._api, so nothing else would ever close
             # this socket or dump file on a timeout, reset or stop.
@@ -459,8 +433,8 @@ class PPPPService(Service):
         if api is None:
             if getattr(self, "wanted", True):
                 raise ServiceRestartSignal(
-                "PPPP API missing while service is wanted", delay=self._note_connection_lost()
-            )
+                    "PPPP API missing while service is wanted", delay=self._note_connection_lost()
+                )
             return
 
         # A stale/disconnected API object after video recovery is not a usable
@@ -469,9 +443,9 @@ class PPPPService(Service):
         if getattr(api, "state", PPPPState.Connected) != PPPPState.Connected:
             if getattr(self, "wanted", True):
                 raise ServiceRestartSignal(
-                "PPPP API exists but is not connected while service is wanted",
-                delay=self._note_connection_lost(),
-            )
+                    "PPPP API exists but is not connected while service is wanted",
+                    delay=self._note_connection_lost(),
+                )
             return
 
         try:
@@ -497,21 +471,20 @@ class PPPPService(Service):
         if api is None:
             if getattr(self, "wanted", True):
                 raise ServiceRestartSignal(
-                "PPPP API disappeared during worker loop", delay=self._note_connection_lost()
-            )
+                    "PPPP API disappeared during worker loop", delay=self._note_connection_lost()
+                )
             return
 
         if getattr(api, "state", PPPPState.Connected) != PPPPState.Connected:
             if getattr(self, "wanted", True):
                 raise ServiceRestartSignal(
-                "PPPP API disconnected during worker loop", delay=self._note_connection_lost()
-            )
+                    "PPPP API disconnected during worker loop", delay=self._note_connection_lost()
+                )
             return
 
         chans = getattr(api, "chans", [])
-        if len(chans) > 1 and hasattr(chans[1], "skip_rx_gap"):
-            if chans[1].skip_rx_gap(max_queued=8):
-                self._drain_xzyh(chan=1)
+        if len(chans) > 1 and hasattr(chans[1], "skip_rx_gap") and chans[1].skip_rx_gap(max_queued=8):
+            self._drain_xzyh(chan=1)
 
         if not msg or msg.type != Type.DRW:
             return
@@ -524,9 +497,9 @@ class PPPPService(Service):
             if not header:
                 return
 
-            if header[:4] == b'XZYH':
+            if header[:4] == b"XZYH":
                 drain_xzyh = True
-            elif header[:2] == b'\xAA\xBB':
+            elif header[:2] == b"\xaa\xbb":
                 aabb_header = ch.peek(12, timeout=0)
                 if not aabb_header:
                     return

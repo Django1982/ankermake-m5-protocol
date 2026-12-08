@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
 
-import sys             # nopep8
-sys.path.append("..")  # nopep8
+import sys  # nopep8
 
-import libflagship.pppp as pppp
+sys.path.append("..")  # nopep8
 
 from rich import print
 
+from libflagship import pppp
+
 # binary message to parse
-input = b'\xf1C\x00,EUPRAKM\x00\x00\x0009ABCDE\x00\x00\x00\x00\x02iz(\x1e\x14\n\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00'
+input = b"\xf1C\x00,EUPRAKM\x00\x00\x0009ABCDE\x00\x00\x00\x00\x02iz(\x1e\x14\n\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00"
 print(f"input:   {input}")
 
 # parsing a message into structured data

@@ -2,7 +2,6 @@ import pytest
 
 from libflagship.mqtt import MqttMsg, MqttPktType
 
-
 KEY = b"0123456789abcdef"
 
 

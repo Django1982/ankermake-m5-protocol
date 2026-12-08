@@ -85,7 +85,7 @@ def test_homeassistant_reload_and_state_publish():
     assert svc._host == "mqtt.example"
     assert svc._port == 1884
     assert len(client.published) == 1
-    topic, payload, qos, retain = client.published[0]
+    topic, payload, _qos, retain = client.published[0]
     assert topic == "ankerctl/SN123/state"
     assert retain is True
     decoded = json.loads(payload)
@@ -131,7 +131,9 @@ def test_homeassistant_on_connect_and_light_command(monkeypatch):
     client = FakeMQTTClient()
     light_calls = []
     old_svc = web_module.app.svc
-    web_module.app.svc = SimpleNamespace(svcs={"videoqueue": SimpleNamespace(api_light_state=lambda state: light_calls.append(state))})
+    web_module.app.svc = SimpleNamespace(
+        svcs={"videoqueue": SimpleNamespace(api_light_state=lambda state: light_calls.append(state))}
+    )
 
     class FakeThread:
         def __init__(self, target=None, args=None, daemon=None, name=None):
@@ -226,6 +228,7 @@ def test_homeassistant_start_handles_invalid_broker_config(monkeypatch):
 
     def bad_connect_async(host, port, keepalive=60):
         raise ValueError(f"invalid port: {port}")
+
     fake_client.connect_async = bad_connect_async
 
     class FakePahoModule:
@@ -471,6 +474,7 @@ def test_connect_replay_cannot_overwrite_newer_state(monkeypatch):
     leave an older snapshot as the last retained state (from ronschaeffer b9bc109)."""
     import threading
     import time as _time
+
     import web.service.homeassistant as ha_module
 
     svc = HomeAssistantService(FakeConfigManager(_service_config()), printer_sn="SN123", printer_name="Printer")

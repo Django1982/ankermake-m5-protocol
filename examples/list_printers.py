@@ -1,18 +1,20 @@
 #!/usr/bin/env python3
-import sys
-import logging
 import json
+import logging
+import sys
 from pathlib import Path
 
 # Add project root to sys.path
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from libflagship.weblogin import login_web
+
 from libflagship.httpapi import AnkerHTTPAppApiV1
 
 # Configure logging
 logging.basicConfig(level=logging.INFO)
 log = logging.getLogger("list_printers")
+
 
 def main():
     accounts_path = Path("secrets/accounts.json")
@@ -43,20 +45,21 @@ def main():
         # 2. List Printers
         api = AnkerHTTPAppApiV1(auth_token=auth_token, user_id=user_id, region=region)
         log.info("Querying printer list...")
-        
+
         printers = api.query_fdm_list()
-        
+
         if not printers:
             log.info("No printers found on this account.")
             return
 
         print(json.dumps(printers, indent=2))
-        
+
         for p in printers:
             log.info(f"Found Printer: {p.get('station_name')} (SN: {p.get('station_sn')})")
 
     except Exception as e:
         log.error(f"Error: {e}")
+
 
 if __name__ == "__main__":
     main()

@@ -1,17 +1,18 @@
 #!/usr/bin/env python3
 import json
-import sys
 import logging
+import sys
 from pathlib import Path
 
 # Add project root to sys.path
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from libflagship.weblogin import login_email_password, WebLoginError
+from libflagship.weblogin import WebLoginError, login_email_password
 
 # Configure logging
 logging.basicConfig(level=logging.INFO)
 log = logging.getLogger("repro_login")
+
 
 def main():
     accounts_path = Path("secrets/accounts.json")
@@ -39,9 +40,9 @@ def main():
     # Debug callback to inspect the payload we are sending
     def debug_cb(info):
         if "request" in info:
-            req = info["request"]
-            # log.info(f"Sending Request to {req['url']}")
-            # log.info(f"Payload: {json.dumps(req['payload'], indent=2)}")
+            _req = info["request"]
+            # log.info(f"Sending Request to {_req['url']}")
+            # log.info(f"Payload: {json.dumps(_req['payload'], indent=2)}")
         if "response" in info:
             resp = info["response"]
             log.info(f"Response Status: {resp['status']}")
@@ -50,31 +51,32 @@ def main():
 
     try:
         # We assume 'password' from the capture IS the base64 encoded hash
-        # So we pass it as password_b64. 
-        # We provide a dummy "password" string because the function signature might require it 
+        # So we pass it as password_b64.
+        # We provide a dummy "password" string because the function signature might require it
         # (though looking at the code, it uses password only if password_b64 is None).
-        
+
         result = login_email_password(
             email=email,
-            password=password_plain, 
+            password=password_plain,
             password_b64=None,
-            region="eu", 
-            country="DE", 
+            region="eu",
+            country="DE",
             ab=ab,
             ab_code=ab_code,
             verify=True,
-            debug_cb=debug_cb
+            debug_cb=debug_cb,
         )
-        
+
         log.info("Login SUCCESS!")
         log.info(f"Auth Token: {result.get('auth_token')}")
         log.info(f"User ID: {result.get('data', {}).get('user_id')}")
         log.info(f"Nickname: {result.get('data', {}).get('nick_name')}")
-        
+
     except WebLoginError as e:
         log.error(f"Login FAILED: {e}")
     except Exception as e:
         log.exception(f"Unexpected error: {e}")
+
 
 if __name__ == "__main__":
     main()

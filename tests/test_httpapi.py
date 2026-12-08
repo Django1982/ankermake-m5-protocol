@@ -3,20 +3,22 @@ Test suite for libflagship/httpapi.py - HTTP API Client
 Tests authentication, region selection, error handling
 """
 
+from unittest.mock import MagicMock, Mock, patch
+
 import pytest
-from unittest.mock import Mock, patch, MagicMock
+
 from libflagship.httpapi import (
     AnkerHTTPApi,
     AnkerHTTPAppApiV1,
-    AnkerHTTPPassportApiV1,
-    AnkerHTTPPassportApiV2,
     AnkerHTTPHubApiV1,
     AnkerHTTPHubApiV2,
+    AnkerHTTPPassportApiV1,
+    AnkerHTTPPassportApiV2,
     APIError,
-    require_auth_token,
-    unwrap_api,
     _find_closest_host,
     _measure_host_connect_time,
+    require_auth_token,
+    unwrap_api,
 )
 
 
@@ -38,10 +40,7 @@ class TestAnkerHTTPApi:
 
     def test_init_with_custom_base_url(self):
         """AnkerHTTPApi accepts custom base_url"""
-        api = AnkerHTTPApi(
-            base_url="https://custom.example.com",
-            auth_token="test"
-        )
+        api = AnkerHTTPApi(base_url="https://custom.example.com", auth_token="test")
         assert api._base == "https://custom.example.com"
 
     def test_init_with_invalid_region_raises(self):
@@ -89,7 +88,7 @@ class TestAPIDecorators:
         with pytest.raises(APIError, match="Missing auth token"):
             dummy_method(mock_self)
 
-    @patch('requests.get')
+    @patch("requests.get")
     def test_unwrap_api_success(self, mock_get):
         """unwrap_api decorator extracts data on success"""
 
@@ -108,7 +107,7 @@ class TestAPIDecorators:
         result = dummy_method(mock_self)
         assert result == {"result": "value"}
 
-    @patch('requests.get')
+    @patch("requests.get")
     def test_unwrap_api_redacts_secrets_from_debug_log(self, mock_get, caplog):
         """unwrap_api must not leak auth tokens / device secrets into DEBUG logs"""
         import logging
@@ -139,7 +138,7 @@ class TestAPIDecorators:
         assert "super-secret-dsk" not in caplog.text
         assert "user-123" in caplog.text  # non-sensitive fields still logged for debugging
 
-    @patch('requests.get')
+    @patch("requests.get")
     def test_unwrap_api_raises_on_non_zero_code(self, mock_get):
         """unwrap_api raises APIError when API returns error code"""
 
@@ -158,7 +157,7 @@ class TestAPIDecorators:
         with pytest.raises(APIError, match="API error"):
             dummy_method(mock_self)
 
-    @patch('requests.get')
+    @patch("requests.get")
     def test_unwrap_api_raises_on_http_error(self, mock_get):
         """unwrap_api raises APIError on HTTP error status"""
 
@@ -195,7 +194,7 @@ class TestAPIDecorators:
 class TestAPIRequests:
     """Test HTTP request methods"""
 
-    @patch('requests.get')
+    @patch("requests.get")
     def test_get_request_includes_gtoken(self, mock_get):
         """_get() includes Gtoken header when user_id present"""
         mock_response = Mock()
@@ -208,14 +207,15 @@ class TestAPIRequests:
         api._get("/endpoint")
 
         call_args = mock_get.call_args
-        headers = call_args[1]['headers']
+        headers = call_args[1]["headers"]
 
         # Gtoken should be MD5 of user_id
         import hashlib
-        expected_gtoken = hashlib.md5(b"user123").hexdigest()
-        assert headers['Gtoken'] == expected_gtoken
 
-    @patch('requests.post')
+        expected_gtoken = hashlib.md5(b"user123").hexdigest()
+        assert headers["Gtoken"] == expected_gtoken
+
+    @patch("requests.post")
     def test_post_request_sends_json_data(self, mock_post):
         """_post() sends JSON payload"""
         mock_response = Mock()
@@ -230,9 +230,9 @@ class TestAPIRequests:
         api._post("/endpoint", data=payload)
 
         call_args = mock_post.call_args
-        assert call_args[1]['json'] == payload
+        assert call_args[1]["json"] == payload
 
-    @patch('requests.get')
+    @patch("requests.get")
     def test_request_respects_verify_flag(self, mock_get):
         """HTTP requests respect SSL verify flag"""
         mock_response = Mock()
@@ -245,13 +245,13 @@ class TestAPIRequests:
         api._get("/endpoint")
 
         call_args = mock_get.call_args
-        assert call_args[1]['verify'] is False
+        assert call_args[1]["verify"] is False
 
 
 class TestRegionSelection:
     """Test region auto-detection"""
 
-    @patch('libflagship.httpapi._find_closest_host')
+    @patch("libflagship.httpapi._find_closest_host")
     def test_guess_region_calls_find_closest_host(self, mock_find):
         """guess_region() delegates to _find_closest_host"""
         mock_find.return_value = "eu"
@@ -261,7 +261,7 @@ class TestRegionSelection:
         assert result == "eu"
         mock_find.assert_called_once_with(AnkerHTTPApi.hosts)
 
-    @patch('libflagship.httpapi._measure_host_connect_time')
+    @patch("libflagship.httpapi._measure_host_connect_time")
     def test_find_closest_host_measures_all_hosts(self, mock_measure):
         """_find_closest_host measures latency to all hosts"""
         # EU faster than US
@@ -277,7 +277,7 @@ class TestRegionSelection:
         assert result == "eu"
         assert mock_measure.call_count == 2
 
-    @patch('socket.socket')
+    @patch("socket.socket")
     def test_measure_host_connect_time_returns_latency(self, mock_socket_class):
         """_measure_host_connect_time returns connection duration"""
         mock_sock = MagicMock()
@@ -290,7 +290,7 @@ class TestRegionSelection:
         mock_sock.connect.assert_called_once()
         mock_sock.close.assert_called_once()
 
-    @patch('socket.socket')
+    @patch("socket.socket")
     def test_measure_host_connect_time_timeout_returns_infinity(self, mock_socket_class):
         """_measure_host_connect_time returns infinity on timeout"""
         mock_sock = MagicMock()
@@ -299,7 +299,7 @@ class TestRegionSelection:
 
         result = _measure_host_connect_time("example.com", port=443)
 
-        assert result == float('inf')
+        assert result == float("inf")
 
 
 class TestAPIError:
@@ -346,13 +346,15 @@ class TestAPISubclasses:
 
 # Edge case tests
 
+
 class TestEdgeCases:
     """Test edge cases and error conditions"""
 
-    @patch('requests.get')
+    @patch("requests.get")
     def test_network_timeout(self, mock_get):
         """API handles network timeouts gracefully"""
         import requests
+
         mock_get.side_effect = requests.exceptions.Timeout()
 
         api = AnkerHTTPApi(region="eu", auth_token="token")
@@ -361,10 +363,11 @@ class TestEdgeCases:
         with pytest.raises(requests.exceptions.Timeout):
             api._get("/endpoint")
 
-    @patch('requests.get')
+    @patch("requests.get")
     def test_connection_error(self, mock_get):
         """API handles connection errors"""
         import requests
+
         mock_get.side_effect = requests.exceptions.ConnectionError()
 
         api = AnkerHTTPApi(region="eu", auth_token="token")
@@ -373,7 +376,7 @@ class TestEdgeCases:
         with pytest.raises(requests.exceptions.ConnectionError):
             api._get("/endpoint")
 
-    @patch('requests.get')
+    @patch("requests.get")
     def test_invalid_json_response(self, mock_get):
         """API handles malformed JSON gracefully"""
         mock_response = Mock()
@@ -388,7 +391,7 @@ class TestEdgeCases:
         with pytest.raises(APIError, match="non-JSON"):
             api._get("/endpoint")
 
-    @patch('requests.get')
+    @patch("requests.get")
     def test_missing_data_field_in_response(self, mock_get):
         """API handles missing 'data' field in response"""
         mock_response = Mock()
@@ -407,7 +410,7 @@ class TestEdgeCases:
         api = AnkerHTTPApi(region="eu", auth_token="token", user_id="")
         assert api._user_id == ""
 
-    @patch('requests.get')
+    @patch("requests.get")
     def test_custom_headers_merged(self, mock_get):
         """Custom headers are merged with default headers"""
         mock_response = Mock()
@@ -422,8 +425,8 @@ class TestEdgeCases:
         api._get("/endpoint", headers=custom_headers)
 
         call_args = mock_get.call_args
-        headers = call_args[1]['headers']
+        headers = call_args[1]["headers"]
 
-        assert 'X-Custom' in headers
-        assert 'Gtoken' in headers
-        assert headers['X-Custom'] == "value"
+        assert "X-Custom" in headers
+        assert "Gtoken" in headers
+        assert headers["X-Custom"] == "value"

@@ -6,14 +6,16 @@ from types import SimpleNamespace
 
 import pytest
 
+import web as web_module
 from cli.model import Account, Config, Printer
 from libflagship import resolve_root_dir
-from web import _AccessLogNoiseFilter, _ConsoleLogBuffer, _PrinterAlertBuffer
 from web import (
+    _AccessLogNoiseFilter,
     _build_command_group,
     _build_filament_move_gcode,
     _clean_printer_report_output,
     _configure_request_limits,
+    _ConsoleLogBuffer,
     _deep_update,
     _env_int,
     _extract_report_commands,
@@ -21,8 +23,9 @@ from web import (
     _filament_service_temp,
     _format_signed_mm,
     _hotend_nozzle_max_c,
-    _probe_printer_storage_files,
     _parse_z_offset_mm,
+    _PrinterAlertBuffer,
+    _probe_printer_storage_files,
     _resolve_apprise,
     _safe_same_site_redirect_target,
     _serialize_z_offset_state,
@@ -31,7 +34,6 @@ from web import (
     _z_offset_steps_to_mm,
     app,
 )
-import web as web_module
 from web.config import ConfigImportError
 from web.util import flash_redirect
 
@@ -196,16 +198,22 @@ def test_resolve_root_dir_supports_bundled_and_source_layouts(tmp_path):
         file_path="/tmp/ankerctl/libflagship/__init__.py",
     ) == Path("/tmp/ankerctl")
 
-    assert resolve_root_dir(
-        frozen=True,
-        meipass=str(tmp_path / "bundle"),
-    ) == (tmp_path / "bundle").resolve()
+    assert (
+        resolve_root_dir(
+            frozen=True,
+            meipass=str(tmp_path / "bundle"),
+        )
+        == (tmp_path / "bundle").resolve()
+    )
 
-    assert resolve_root_dir(
-        frozen=True,
-        meipass=None,
-        executable=str(tmp_path / "dist" / "ankerctl"),
-    ) == (tmp_path / "dist").resolve()
+    assert (
+        resolve_root_dir(
+            frozen=True,
+            meipass=None,
+            executable=str(tmp_path / "dist" / "ankerctl"),
+        )
+        == (tmp_path / "dist").resolve()
+    )
 
 
 def test_flash_redirect_requires_path_and_redirects():
@@ -418,29 +426,49 @@ def test_access_log_noise_filter_suppresses_console_polling_and_static_assets():
     filt = _AccessLogNoiseFilter()
 
     console_record = logging.LogRecord(
-        name="werkzeug", level=logging.INFO, pathname=__file__, lineno=0,
+        name="werkzeug",
+        level=logging.INFO,
+        pathname=__file__,
+        lineno=0,
         msg='127.0.0.1 - - [08/Apr/2026 17:57:47] "GET /api/console/logs?limit=200&after=108 HTTP/1.1" 200 -',
-        args=(), exc_info=None,
+        args=(),
+        exc_info=None,
     )
     static_record = logging.LogRecord(
-        name="werkzeug", level=logging.INFO, pathname=__file__, lineno=0,
+        name="werkzeug",
+        level=logging.INFO,
+        pathname=__file__,
+        lineno=0,
         msg='127.0.0.1 - - [08/Apr/2026 17:57:47] "GET /static/ankersrv.js HTTP/1.1" 304 -',
-        args=(), exc_info=None,
+        args=(),
+        exc_info=None,
     )
     runtime_record = logging.LogRecord(
-        name="werkzeug", level=logging.INFO, pathname=__file__, lineno=0,
+        name="werkzeug",
+        level=logging.INFO,
+        pathname=__file__,
+        lineno=0,
         msg='127.0.0.1 - - [09/Apr/2026 10:15:00] "GET /api/printer/runtime-state HTTP/1.1" 200 -',
-        args=(), exc_info=None,
+        args=(),
+        exc_info=None,
     )
     swap_record = logging.LogRecord(
-        name="werkzeug", level=logging.INFO, pathname=__file__, lineno=0,
+        name="werkzeug",
+        level=logging.INFO,
+        pathname=__file__,
+        lineno=0,
         msg='127.0.0.1 - - [13/Apr/2026 20:50:30] "GET /api/filaments/service/swap?printer_index=0 HTTP/1.1" 200 -',
-        args=(), exc_info=None,
+        args=(),
+        exc_info=None,
     )
     api_record = logging.LogRecord(
-        name="werkzeug", level=logging.INFO, pathname=__file__, lineno=0,
+        name="werkzeug",
+        level=logging.INFO,
+        pathname=__file__,
+        lineno=0,
         msg='127.0.0.1 - - [08/Apr/2026 17:57:47] "GET /api/health HTTP/1.1" 200 -',
-        args=(), exc_info=None,
+        args=(),
+        exc_info=None,
     )
 
     assert filt.filter(console_record) is False
@@ -734,7 +762,9 @@ def test_api_timelapse_current_start_and_dismiss():
                 "capturing": "start" in calls and "stop" not in calls,
                 "active_capture": "start" in calls and "stop" not in calls,
                 "paused": "pause" in calls and "resume" not in calls and "stop" not in calls,
-                "pause_reason": "manual" if "pause" in calls and "resume" not in calls and "stop" not in calls else None,
+                "pause_reason": "manual"
+                if "pause" in calls and "resume" not in calls and "stop" not in calls
+                else None,
                 "manual_paused": "pause" in calls and "resume" not in calls and "stop" not in calls,
                 "prompt_start": "dismiss" not in calls and "start" not in calls,
                 "prompt_filename": "cube.gcode",
@@ -785,15 +815,17 @@ def test_api_printer_alerts_returns_recent_entries(monkeypatch):
         def snapshot(self, *, limit=20, after_id=None):
             calls.append((limit, after_id))
             return {
-                "entries": [{
-                    "id": 9,
-                    "printer_index": 0,
-                    "printer_name": "Thing 1",
-                    "type": "filament_runout",
-                    "title": "Filament runout",
-                    "message": "Filament runout or break detected.",
-                    "level": "warning",
-                }],
+                "entries": [
+                    {
+                        "id": 9,
+                        "printer_index": 0,
+                        "printer_name": "Thing 1",
+                        "type": "filament_runout",
+                        "title": "Filament runout",
+                        "message": "Filament runout or break detected.",
+                        "level": "warning",
+                    }
+                ],
                 "first_id": 9,
                 "last_id": 9,
                 "next_after": 9,
@@ -943,7 +975,14 @@ def test_probe_printer_storage_files_uses_one_shot_mqtt_probe(monkeypatch):
             "source_value": 1,
             "reply_count": 1,
             "replies": [{"commandType": 1009, "reply": 0}],
-            "files": [{"name": "cube.gcode", "path": "/usr/data/local/model/cube.gcode", "timestamp": 123, "source": "onboard"}],
+            "files": [
+                {
+                    "name": "cube.gcode",
+                    "path": "/usr/data/local/model/cube.gcode",
+                    "timestamp": 123,
+                    "source": "onboard",
+                }
+            ],
         },
     )
 
@@ -1003,6 +1042,7 @@ def test_apikey_url_param_redirects_and_sets_session():
 def test_mqtt_reconnect_endpoint_calls_reset_backoff():
     """POST /api/mqtt/reconnect must call reset_reconnect_backoff() and return 200."""
     from types import SimpleNamespace
+
     client = app.test_client()
     calls = []
     fake_mqtt = SimpleNamespace(
