@@ -138,9 +138,12 @@ class _ConsoleLogFormatter(logging.Formatter):
     def format(self, record):
         message = record.getMessage()
         if record.exc_info:
-            message = f"{message}\n{self.formatException(record.exc_info)}"
+            # Reuse exc_text: cli.redact's record factory has already removed secrets from it.
+            exc_text = record.exc_text or self.formatException(record.exc_info)
+            message = f"{message}\n{exc_text}"
         if record.stack_info:
             message = f"{message}\n{self.formatStack(record.stack_info)}"
+        message = cli.redact.redact(message)  # the console is shared; redact whatever got here
         mark = self._MARKS.get(record.levelno, "*")
         lines = str(message or "").splitlines() or [""]
         return "\n".join(([f"[{mark}] {lines[0]}"] + lines[1:]))
@@ -4143,13 +4146,33 @@ def app_api_settings_filament_service_advanced_open():
 _UNSAFE_GCODES = {("G", n) for n in (0, 1, 2, 3, 28, 29, 90, 91, 92)} | {("M", n) for n in (18, 84, 112, 502)}
 # Optional line number, then the command letter and number; Marlin accepts zero padding
 # (G01) and no space before the first parameter (G1X10), so match on the parsed code (SEC-13).
-_GCODE_COMMAND_RE = re.compile(r"^\s*(?:N\s*\d+\s*)?([GM])(\d+)(?:\.0+)?(?![\d.])(.*)$", re.IGNORECASE)
-_GCODE_PAREN_COMMENT_RE = re.compile(r"\([^()]*\)")
+# Fail closed: Marlin skips spaces between the letter and the number (G 28), and whatever
+# follows the number (a subcode such as G28.1, a bare "G28.", junk) still runs the base
+# command. \d+ is greedy, so G280 stays G280; only the first command on a line runs.
+_GCODE_COMMAND_RE = re.compile(r"^\s*(?:N\s*\d+\s*)?([GM])\s*(\d+)(?:\.\d*)?(.*)$", re.IGNORECASE)
 _M420_DISABLE_RE = re.compile(r"S\s*[+-]?(?:0+(?:\.0*)?|\.0+)(?![\d.])", re.IGNORECASE)
 
 
+def _gcode_strip_comments(line):
+    """The command text Marlin sees: a "(" comment runs to the first ")" (no nesting) or the end
+    of the line and is dropped without a gap (G(x)28 is G28), and only outside one do ";"
+    (comment) and "*" (checksum) end the line."""
+    out = []
+    in_paren = False
+    for ch in line:
+        if in_paren:
+            in_paren = ch != ")"
+        elif ch == "(":
+            in_paren = True
+        elif ch in ";*":
+            break
+        else:
+            out.append(ch)
+    return "".join(out)
+
+
 def _gcode_unsafe_while_printing(line):
-    code = _GCODE_PAREN_COMMENT_RE.sub(" ", line.split(";", 1)[0].split("*", 1)[0])  # comments, checksum
+    code = _gcode_strip_comments(line)
     m = _GCODE_COMMAND_RE.match(code)
     if not m:
         return False
@@ -6663,7 +6686,10 @@ def _check_request_host():
 def _check_request_origin():
     """Refuse cross-origin browser writes and WebSocket handshakes; authenticate WS pre-upgrade."""
     is_ws = request.path.startswith("/ws/")
-    if request.method in _SAFE_METHODS and not is_ws:
+    # GET /api/snapshot?save=1 archives a frame and prunes old ones: a write, so a sibling
+    # host's <img> or prefetch must not trigger it with the operator's cookie.
+    is_write_get = request.path == "/api/snapshot" and _truthy_query_flag(request.args.get("save"))
+    if request.method in _SAFE_METHODS and not is_ws and not is_write_get:
         return None
     if request.headers.get("X-Api-Key") and not is_ws:
         # A web page cannot add a custom header cross-origin without a CORS preflight, which
