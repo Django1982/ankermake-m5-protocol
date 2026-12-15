@@ -1474,7 +1474,7 @@ class MqttQueue(Service):
             # Layer 0 is a real value, so pick the first key that is present
             # rather than the first truthy one. total_layer is the GCode-header
             # override injected by worker_run() and takes precedence.
-            layer = self._first_present(payload, ("value", "layer", "currentLayer"))
+            layer = self._first_present(payload, ("real_print_layer", "value", "layer", "currentLayer"))
             total_layers = self._first_present(payload, ("total_layer", "totalLayer", "total"))
             if layer is not None:
                 layer_str = str(layer)

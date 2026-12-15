@@ -2511,6 +2511,12 @@ def test_forward_to_ha_reports_layer_zero():
     assert _layer_updates({"commandType": 1052, "value": 0, "totalLayer": 120}) == ["0/120"]
 
 
+def test_forward_to_ha_reads_real_print_layer():
+    # Payload shape captured from an AnkerMake M5 during a print.
+    assert _layer_updates({"commandType": 1052, "total_layer": 564, "real_print_layer": 155}) == ["155/564"]
+    assert _layer_updates({"commandType": 1052, "total_layer": 564, "real_print_layer": 0}) == ["0/564"]
+
+
 def test_forward_to_ha_uses_injected_gcode_total_layer():
     # worker_run() injects the GCode header count as snake_case total_layer.
     assert _layer_updates({"commandType": 1052, "value": 5, "total_layer": 80}) == ["5/80"]
