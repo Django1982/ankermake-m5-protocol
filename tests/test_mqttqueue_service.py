@@ -1726,7 +1726,7 @@ def test_normal_finish_from_paused():
 
 
 def test_abort_during_pause():
-    """value=8 from PAUSED is a real abort (not pre-print ignore)."""
+    """value=8 from PAUSED after a stop request is a real abort."""
     global ha_updates, history_calls, timelapse_calls, events
     ha_updates, history_calls, timelapse_calls, events = [], [], [], []
     queue = _queue()
@@ -1739,6 +1739,7 @@ def test_abort_during_pause():
     history_calls.clear()
     events.clear()
     timelapse_calls.clear()
+    queue._stop_requested = True
     queue._handle_notification({"commandType": 1000, "value": 8})
 
     assert queue._state == PrintState.IDLE
@@ -1748,6 +1749,31 @@ def test_abort_during_pause():
     assert fail_records[0][2]["reason"] == "aborted"
     assert len(fail_events) == 1, "Abort during pause should send fail event"
     assert ("fail",) in timelapse_calls, "Abort during pause should fail timelapse"
+
+
+def test_resume_prepare_state_does_not_fail_paused_print():
+    """The M5 sends value=8 repeatedly while it reheats to resume, then value=1."""
+    global ha_updates, history_calls, timelapse_calls, events
+    ha_updates, history_calls, timelapse_calls, events = [], [], [], []
+    queue = _queue()
+
+    queue._handle_notification({"commandType": 1044, "filePath": "/tmp/cube.gcode"})
+    queue._handle_notification({"commandType": 1000, "value": 1})
+    queue._handle_notification({"commandType": 1000, "value": 2})
+    history_calls.clear()
+    events.clear()
+    timelapse_calls.clear()
+
+    for _ in range(3):
+        queue._handle_notification({"commandType": 1000, "value": 8})
+        queue._handle_notification({"commandType": 1001, "progress": 2600, "totalTime": 3679, "time": 10216})
+        assert queue._state == PrintState.PAUSED
+    queue._handle_notification({"commandType": 1000, "value": 1})
+
+    assert queue._state == PrintState.PRINTING
+    assert not [c for c in history_calls if c[0] in ("fail", "start")]
+    assert not [e for e in events if e[0] in ("print_failed", "print_started")]
+    assert ("fail",) not in timelapse_calls
 
 
 def test_ct1001_progress_ignored_during_pause():

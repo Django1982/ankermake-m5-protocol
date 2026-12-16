@@ -1580,6 +1580,7 @@ class MqttQueue(Service):
             was_pending_start = self._state == PrintState.PREPARING
             stop_was_requested = self._stop_requested
             previous_state = self._state
+            was_preparing_resume = previous_state == PrintState.PAUSED and self._last_state_value == 8
             self._last_state_value = value
             if value == 1 and self._state == PrintState.PAUSED:
                 if self._transition_from_paused_to_printing():
@@ -1645,6 +1646,14 @@ class MqttQueue(Service):
                         "History: ignoring pre-print state 8 (not a real abort yet), filename=%r",
                         self._last_filename,
                     )
+                elif self._state == PrintState.PAUSED and not self._stop_requested:
+                    # Resuming a paused print sends value=8 repeatedly while the M5
+                    # reheats, then value=1. Stay paused until printing really restarts.
+                    if not was_preparing_resume:
+                        log.info(
+                            "Paused print is preparing to resume (ct 1000 value=8), filename=%r",
+                            self._last_filename,
+                        )
                 else:
                     log.info(
                         "History: print aborted (ct 1000 value=8), filename=%r",
