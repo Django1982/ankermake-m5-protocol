@@ -323,6 +323,8 @@ class MqttQueue(Service):
         """Forward state to Home Assistant; a no-op when HA init failed."""
         ha = getattr(self, "_ha", None)
         if ha is not None:
+            if "print_status" in kwargs:
+                self._ha_print_status = kwargs["print_status"]
             ha.update_state(**kwargs)
 
     def _record_failure(self, payload, progress, reason):
@@ -1510,8 +1512,41 @@ class MqttQueue(Service):
             elif self._state in (PrintState.PRE_PRINT, PrintState.PRINTING):
                 ha_updates["print_status"] = "printing"
 
+        if command_type in (
+            MqttMsgType.ZZ_MQTT_CMD_NOZZLE_TEMP,
+            MqttMsgType.ZZ_MQTT_CMD_HOTBED_TEMP,
+        ) and "print_status" not in ha_updates:
+            warmup_status = self._warmup_print_status()
+            if warmup_status is not None:
+                ha_updates["print_status"] = warmup_status
+
         if ha_updates and getattr(self._ha, "enabled", False):
             self._ha_update(**ha_updates)
+
+    def _warmup_print_status(self):
+        """HA print_status for heating outside an active job (issue #146).
+
+        The M5 sets its targets and warms up for 2-4 min before it reports a
+        job as active, so HA kept the previous job's idle/complete/failed.
+        Acts only on a change of the targets: any target going above 0 while
+        no job is active publishes "heating"; all targets back to 0 while HA
+        shows "heating" publishes "idle". Returns None to leave it alone.
+        """
+        heating = any(
+            (target or 0) > 0
+            for target in (self._nozzle_temp_target, self._bed_temp_target)
+        )
+        was_heating = getattr(self, "_targets_heating", False)
+        self._targets_heating = heating
+        if heating == was_heating:
+            return None
+        if self._state in (PrintState.PRE_PRINT, PrintState.PRINTING, PrintState.PAUSED):
+            return None
+        if heating:
+            return "heating"
+        if getattr(self, "_ha_print_status", None) == "heating":
+            return "idle"
+        return None
 
     def _handle_notification(self, payload):
         if not isinstance(payload, dict):

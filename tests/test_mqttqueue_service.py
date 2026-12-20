@@ -77,7 +77,8 @@ def test_forward_to_ha_updates_temperatures_and_progress():
         "time": 60,
     })
 
-    assert {"nozzle_temp": 215, "nozzle_temp_target": 220} in ha_updates
+    # The first target above 0 outside a job also publishes "heating" (#146).
+    assert {"nozzle_temp": 215, "nozzle_temp_target": 220, "print_status": "heating"} in ha_updates
     assert {"bed_temp": 65, "bed_temp_target": 70} in ha_updates
     assert any(update.get("print_progress") == 50 and update.get("print_filename") == "cube.gcode" for update in ha_updates)
 
@@ -113,7 +114,8 @@ def test_forward_to_ha_accepts_zero_temperature_targets():
     assert queue._bed_temp == 60
     assert queue._bed_temp_target == 0
     assert {"nozzle_temp": 205, "nozzle_temp_target": 0} in ha_updates
-    assert {"bed_temp": 60, "bed_temp_target": 0} in ha_updates
+    # All targets back to 0 after heating outside a job returns to "idle" (#146).
+    assert {"bed_temp": 60, "bed_temp_target": 0, "print_status": "idle"} in ha_updates
 
 
 def test_forward_to_ha_tracks_fan_speed_percent():
