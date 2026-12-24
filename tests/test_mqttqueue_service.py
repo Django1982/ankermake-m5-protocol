@@ -2520,7 +2520,8 @@ def test_forward_to_ha_uses_injected_gcode_total_layer():
 
 
 def _speed_updates(queue, *payloads):
-    ha_updates.clear()
+    global ha_updates
+    ha_updates = []
     for payload in payloads:
         queue._forward_to_ha(payload)
     return [u["print_speed"] for u in ha_updates if "print_speed" in u]
