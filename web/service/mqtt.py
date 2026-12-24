@@ -324,6 +324,14 @@ class MqttQueue(Service):
         """Forward state to Home Assistant; a no-op when HA init failed."""
         ha = getattr(self, "_ha", None)
         if ha is not None:
+            # Clear a live realSpeed reading when a job ends, as no further
+            # speed packet may arrive to do it.
+            if (
+                kwargs.get("print_status") in ("complete", "failed")
+                and "print_speed" not in kwargs
+                and getattr(self, "_reports_real_speed", False)
+            ):
+                kwargs["print_speed"] = 0
             ha.update_state(**kwargs)
 
     def _record_failure(self, payload, progress, reason):
@@ -1061,9 +1069,11 @@ class MqttQueue(Service):
                 ):
                     obj = dict(obj, total_layer=self._gcode_layer_count)
                 self.notify(obj)
+                was_active = self._is_job_active()
                 self._forward_to_ha(obj)
                 with self._state_lock:
                     self._handle_notification(obj)
+                self._forward_real_speed_on_start(obj, was_active)
                 self._print_state_event.set()
 
     def worker_stop(self):
@@ -1527,6 +1537,21 @@ class MqttQueue(Service):
 
     def _is_job_active(self):
         return self._state in (PrintState.PRE_PRINT, PrintState.PRINTING, PrintState.PAUSED)
+
+    def _forward_real_speed_on_start(self, payload, was_active):
+        """Publish realSpeed from the packet that itself started the job.
+
+        _forward_to_ha() runs before _handle_notification(), so a packet that
+        moves the queue from idle to active (e.g. after a mid-print reconnect)
+        was published with print_speed 0.
+        """
+        if was_active or not self._is_job_active() or not isinstance(payload, dict):
+            return
+        if not getattr(getattr(self, "_ha", None), "enabled", False):
+            return
+        real_speed = self._safe_int(payload.get("realSpeed"))
+        if real_speed is not None:
+            self._ha_update(print_speed=max(0, real_speed))
 
     def _handle_notification(self, payload):
         if not isinstance(payload, dict):

@@ -2564,6 +2564,57 @@ def test_forward_to_ha_keeps_print_speed_without_real_speed():
     ) == [250]
 
 
+def test_ha_update_clears_real_speed_when_job_ends():
+    # A finish or failure may not be followed by another speed packet, so the
+    # status update itself clears the live speed.
+    queue = _queue()
+    queue._state = PrintState.PRINTING
+    assert _speed_updates(queue, {"commandType": 1001, "progress": 5000, "realSpeed": 120}) == [120]
+    queue._ha_update(print_status="complete", print_progress=100)
+    queue._ha_update(print_status="failed")
+    assert ha_updates[-2:] == [
+        {"print_status": "complete", "print_progress": 100, "print_speed": 0},
+        {"print_status": "failed", "print_speed": 0},
+    ]
+
+
+def test_ha_update_leaves_speed_alone_without_real_speed():
+    global ha_updates
+    ha_updates = []
+    queue = _queue()
+    queue._ha_update(print_status="complete", print_progress=100)
+    assert ha_updates == [{"print_status": "complete", "print_progress": 100}]
+
+
+def test_worker_run_publishes_real_speed_from_packet_that_starts_the_job():
+    # After a mid-print reconnect the queue is idle, and the first ct 1001
+    # packet moves it to printing. Its realSpeed must reach HA, not 0.
+    global ha_updates, history_calls, timelapse_calls, events
+    ha_updates, history_calls, timelapse_calls, events = [], [], [], []
+    queue = _queue()
+    queue._state = PrintState.IDLE
+    queue._connection_started_at = time.time()
+    queue._last_message_time = time.time()
+    queue._last_query = time.time()
+    queue._printer_talking = True
+    queue.notify = lambda data: None
+    body = [{"commandType": 1001, "progress": 5000, "time": 600, "totalTime": 600, "realSpeed": 150}]
+
+    class _FakeClient:
+        def fetch(self, timeout):
+            return [(SimpleNamespace(topic="t", payload=b""), body)]
+
+        def query(self, cmd):
+            pass
+
+    queue.client = _FakeClient()
+    queue.worker_run(timeout=0.1)
+
+    assert queue._state == PrintState.PRINTING
+    speeds = [u["print_speed"] for u in ha_updates if "print_speed" in u]
+    assert speeds[-1] == 150
+
+
 def test_forward_to_ha_never_publishes_complete_from_progress_alone():
     """Completion is published by the finish handler, not by a progress packet.
 
