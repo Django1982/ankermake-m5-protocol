@@ -2519,6 +2519,102 @@ def test_forward_to_ha_uses_injected_gcode_total_layer():
     assert _layer_updates({"commandType": 1052, "value": 5, "totalLayer": 90}) == ["5/90"]
 
 
+def _speed_updates(queue, *payloads):
+    global ha_updates
+    ha_updates = []
+    for payload in payloads:
+        queue._forward_to_ha(payload)
+    return [u["print_speed"] for u in ha_updates if "print_speed" in u]
+
+
+def test_forward_to_ha_prefers_real_speed_over_fixed_print_speed():
+    # Values captured from an AnkerMake M5 during a print: ct 1006 repeats 60
+    # while realSpeed in ct 1001 follows the toolhead.
+    queue = _queue()
+    queue._state = PrintState.PRINTING
+    assert _speed_updates(
+        queue,
+        {"commandType": 1001, "progress": 1153, "time": 9502, "totalTime": 1693, "realSpeed": 206},
+        {"commandType": 1006, "value": 60},
+        {"commandType": 1001, "progress": 1157, "time": 9499, "totalTime": 1697, "realSpeed": 101},
+        {"commandType": 1006, "value": 60},
+    ) == [206, 101]
+
+
+def test_forward_to_ha_clears_real_speed_when_no_job_is_active():
+    queue = _queue()
+    queue._state = PrintState.PRINTING
+    assert _speed_updates(queue, {"commandType": 1001, "progress": 9999, "realSpeed": 80}) == [80]
+    queue._state = PrintState.IDLE
+    assert _speed_updates(
+        queue,
+        {"commandType": 1006, "value": 60},
+        {"commandType": 1001, "progress": 10000, "realSpeed": 80},
+    ) == [0, 0]
+
+
+def test_forward_to_ha_keeps_print_speed_without_real_speed():
+    # Firmware that never sends realSpeed keeps the ct 1006 value.
+    queue = _queue()
+    queue._state = PrintState.PRINTING
+    assert _speed_updates(
+        queue,
+        {"commandType": 1001, "progress": 100},
+        {"commandType": 1006, "value": 250},
+    ) == [250]
+
+
+def test_ha_update_clears_real_speed_when_job_ends():
+    # A finish or failure may not be followed by another speed packet, so the
+    # status update itself clears the live speed.
+    queue = _queue()
+    queue._state = PrintState.PRINTING
+    assert _speed_updates(queue, {"commandType": 1001, "progress": 5000, "realSpeed": 120}) == [120]
+    queue._ha_update(print_status="complete", print_progress=100)
+    queue._ha_update(print_status="failed")
+    assert ha_updates[-2:] == [
+        {"print_status": "complete", "print_progress": 100, "print_speed": 0},
+        {"print_status": "failed", "print_speed": 0},
+    ]
+
+
+def test_ha_update_leaves_speed_alone_without_real_speed():
+    global ha_updates
+    ha_updates = []
+    queue = _queue()
+    queue._ha_update(print_status="complete", print_progress=100)
+    assert ha_updates == [{"print_status": "complete", "print_progress": 100}]
+
+
+def test_worker_run_publishes_real_speed_from_packet_that_starts_the_job():
+    # After a mid-print reconnect the queue is idle, and the first ct 1001
+    # packet moves it to printing. Its realSpeed must reach HA, not 0.
+    global ha_updates, history_calls, timelapse_calls, events
+    ha_updates, history_calls, timelapse_calls, events = [], [], [], []
+    queue = _queue()
+    queue._state = PrintState.IDLE
+    queue._connection_started_at = time.time()
+    queue._last_message_time = time.time()
+    queue._last_query = time.time()
+    queue._printer_talking = True
+    queue.notify = lambda data: None
+    body = [{"commandType": 1001, "progress": 5000, "time": 600, "totalTime": 600, "realSpeed": 150}]
+
+    class _FakeClient:
+        def fetch(self, timeout):
+            return [(SimpleNamespace(topic="t", payload=b""), body)]
+
+        def query(self, cmd):
+            pass
+
+    queue.client = _FakeClient()
+    queue.worker_run(timeout=0.1)
+
+    assert queue._state == PrintState.PRINTING
+    speeds = [u["print_speed"] for u in ha_updates if "print_speed" in u]
+    assert speeds[-1] == 150
+
+
 def test_forward_to_ha_never_publishes_complete_from_progress_alone():
     """Completion is published by the finish handler, not by a progress packet.
 

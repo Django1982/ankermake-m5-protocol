@@ -187,6 +187,7 @@ class MqttQueue(Service):
         self._bed_temp = None
         self._bed_temp_target = None
         self._fan_speed = None
+        self._reports_real_speed = False
         self._z_offset_steps = None
         self._z_offset_updated_at = 0.0
         self._z_offset_seq = 0
@@ -323,6 +324,14 @@ class MqttQueue(Service):
         """Forward state to Home Assistant; a no-op when HA init failed."""
         ha = getattr(self, "_ha", None)
         if ha is not None:
+            # Clear a live realSpeed reading when a job ends, as no further
+            # speed packet may arrive to do it.
+            if (
+                kwargs.get("print_status") in ("complete", "failed")
+                and "print_speed" not in kwargs
+                and getattr(self, "_reports_real_speed", False)
+            ):
+                kwargs["print_speed"] = 0
             ha.update_state(**kwargs)
 
     def _record_failure(self, payload, progress, reason):
@@ -1060,9 +1069,11 @@ class MqttQueue(Service):
                 ):
                     obj = dict(obj, total_layer=self._gcode_layer_count)
                 self.notify(obj)
+                was_active = self._is_job_active()
                 self._forward_to_ha(obj)
                 with self._state_lock:
                     self._handle_notification(obj)
+                self._forward_real_speed_on_start(obj, was_active)
                 self._print_state_event.set()
 
     def worker_stop(self):
@@ -1466,7 +1477,13 @@ class MqttQueue(Service):
         elif command_type == MqttMsgType.ZZ_MQTT_CMD_PRINT_SPEED:
             speed_raw = payload.get("value") if "value" in payload else payload.get("speed")
             speed = self._safe_int(speed_raw)
-            if speed is not None:
+            if getattr(self, "_reports_real_speed", False):
+                # The M5 repeats a fixed value here (60) whatever the print is
+                # doing. realSpeed in ct 1001 is the live value, so this only
+                # clears the sensor once the job is over.
+                if not self._is_job_active():
+                    ha_updates["print_speed"] = 0
+            elif speed is not None:
                 ha_updates["print_speed"] = speed
 
         # Layer info (command 1052 = 0x041c)
@@ -1502,6 +1519,11 @@ class MqttQueue(Service):
             if remaining is not None:
                 ha_updates["time_remaining"] = remaining
 
+            real_speed = self._safe_int(payload.get("realSpeed"))
+            if real_speed is not None:
+                self._reports_real_speed = True
+                ha_updates["print_speed"] = max(0, real_speed) if self._is_job_active() else 0
+
             # Derive print status. "complete" is deliberately not derived from
             # progress here: the M5 reports 0 -> 100 during pre-print warm-up,
             # and the finish handler in _handle_notification() publishes it.
@@ -1512,6 +1534,24 @@ class MqttQueue(Service):
 
         if ha_updates and getattr(self._ha, "enabled", False):
             self._ha_update(**ha_updates)
+
+    def _is_job_active(self):
+        return self._state in (PrintState.PRE_PRINT, PrintState.PRINTING, PrintState.PAUSED)
+
+    def _forward_real_speed_on_start(self, payload, was_active):
+        """Publish realSpeed from the packet that itself started the job.
+
+        _forward_to_ha() runs before _handle_notification(), so a packet that
+        moves the queue from idle to active (e.g. after a mid-print reconnect)
+        was published with print_speed 0.
+        """
+        if was_active or not self._is_job_active() or not isinstance(payload, dict):
+            return
+        if not getattr(getattr(self, "_ha", None), "enabled", False):
+            return
+        real_speed = self._safe_int(payload.get("realSpeed"))
+        if real_speed is not None:
+            self._ha_update(print_speed=max(0, real_speed))
 
     def _handle_notification(self, payload):
         if not isinstance(payload, dict):
